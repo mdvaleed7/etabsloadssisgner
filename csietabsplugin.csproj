@@ -42,8 +42,9 @@
       project and avoid the hard-coded "Program Files" path.
     -->
     <Reference Include="ETABSv1">
-      <HintPath Condition="Exists('References\ETABSv1.dll')">References\ETABSv1.dll</HintPath>
-      <HintPath Condition="!Exists('References\ETABSv1.dll')">C:\Program Files\Computers and Structures\ETABS 22\ETABSv1.dll</HintPath>
+      <HintPath Condition="'$(EtabsApiPath)' != ''">$(EtabsApiPath)</HintPath>
+      <HintPath Condition="'$(EtabsApiPath)' == '' and Exists('References\ETABSv1.dll')">References\ETABSv1.dll</HintPath>
+      <HintPath Condition="'$(EtabsApiPath)' == '' and !Exists('References\ETABSv1.dll')">C:\Program Files\Computers and Structures\ETABS 22\ETABSv1.dll</HintPath>
       <Private>False</Private>
       <ExcludeAssets>runtime</ExcludeAssets>
     </Reference>

@@ -28,7 +28,7 @@ Console.WriteLine("Smoke test passed against representative workbook values.");
 
 static void AssertClose(string name, double expected, double actual, double tolerance)
 {
-    if (Math.Abs(expected - actual) > tolerance)
+    if (!double.IsFinite(actual) || Math.Abs(expected - actual) > tolerance)
     {
         throw new InvalidOperationException($"{name}: expected {expected:F3}, actual {actual:F3}, tolerance {tolerance:F3}");
     }

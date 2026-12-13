@@ -7,7 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\EtabsWindAutomation\EtabsWindAutomation.csproj" />
+    <!-- Exercise the production calculator without loading the ETABS host. -->
+    <Compile Include="..\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
+    <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
   </ItemGroup>
 </Project>
 
