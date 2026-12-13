@@ -17,7 +17,7 @@ public partial class cSapModel
     public void RefreshView(int window, bool zoom) { }
     public eUnits Units = eUnits.kN_mm_C;
     public eUnits GetPresentUnits() => Units;
-    public bool Locked;
+    public bool Locked, IgnoreAssignment;
     public bool GetModelIsLocked() => Locked;
     public int GetProperty(string panel, ref string name)
     {
@@ -48,7 +48,7 @@ public partial class cSapModel
     }
     public int SetProperty(string panel, string name)
     {
-        Panels[panel] = name;
+        if (!IgnoreAssignment) Panels[panel] = name;
         return 0;
     }
 }

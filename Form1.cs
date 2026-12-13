@@ -698,6 +698,15 @@ namespace AdvatechEtabsPlugin
 
             if (!slab.CanPush || !ConfirmSlabs(1)) return;
             new EtabsModelUpdater(_sapModel).PushOptimizedThickness(slab);
+            RefreshSlabAssignments();
+        }
+
+        private void RefreshSlabAssignments()
+        {
+            foreach (DataGridViewRow row in _dgvSlabs.Rows)
+                if (row.Tag is SlabData slab) row.Cells["Status"].Value = slab.DesignStatus;
+            SlabSelectionChanged();
+            _btnPushAllSlabs.Enabled = _currentSlabs.Exists(s => s.CanPush);
         }
 
         private void PushAllSlabs()
@@ -730,6 +739,7 @@ namespace AdvatechEtabsPlugin
             }
 
             updater.TryRefreshView();
+            RefreshSlabAssignments();
 
             string summary = $"Applied {ok} increase(s); {_currentSlabs.Count - eligible.Count} ineligible panel(s) skipped.";
             if (fail > 0)

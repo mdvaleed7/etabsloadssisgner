@@ -18,7 +18,8 @@ internal static class DesignChecks
         var failed = new SlabData { Type = SlabType.OneWay, Lx = 10000, Ly = 22000,
             Thickness = 150, LiveLoad = 1000, BoundaryCase = 9 };
         SlabDesignEngine.DesignSlab(failed);
-        Check(failed.DesignStatus == "REVISE" && failed.Thickness == 150,
+        Check(failed.DesignStatus == "REVISE" && failed.Thickness == 150 &&
+            failed.Notes.Contains("flexural capacity exceeded"),
             $"Failed search changed input to {failed.Thickness} mm");
         var model = new ETABSv1.cSapModel();
         failed.Name = "Rejected";
@@ -58,6 +59,23 @@ internal static class DesignChecks
         // D = 150, d = 125, Leff = 2925, wu = 12.375. Mu = 13.234 kNm/m.
         Check(roof.DesignStatus == "CANDIDATE" && roof.Thickness == 150 && !roof.CanPush &&
             Math.Abs(roof.Ast_x_bot - 253.8226) < 0.01, $"Unexpected strip design: {roof.Notes}, {roof.Ast_x_bot}");
+        reader.UserBarDiaMain = 20;
+        var increase = reader.ExtractSlabs().Single();
+        SlabDesignEngine.DesignSlab(increase);
+        Check(increase.CanPush && increase.Thickness == 160 && Math.Abs(increase.Ast_x_bot - 251.826) < .01,
+            $"Expected 160 mm trial: {increase.Notes}");
+        var updater = new EtabsModelUpdater(fixture);
+        var ignored = reader.ExtractSlabs().Single();
+        SlabDesignEngine.DesignSlab(ignored);
+        fixture.IgnoreAssignment = true;
+        Check(!updater.PushOptimizedThicknessSilent(ignored).ok && !ignored.CanPush,
+            "Unconfirmed assignment reported as success or still eligible");
+        fixture.IgnoreAssignment = false;
+        var applied = updater.PushOptimizedThicknessSilent(increase);
+        Check(applied.ok && increase.DesignStatus == "APPLIED" && !increase.CanPush && increase.ModelThickness == 160 &&
+            fixture.Sections[fixture.Panels["Roof"]] == ("M25", 160) &&
+            fixture.Sections["Source_M25"] == ("M25", 150), $"Unverified slab increase: {applied.message}");
+        Check(!updater.PushOptimizedThicknessSilent(increase).ok, "Reapplied completed candidate");
         fixture.Uplift = true;
         Check(reader.ExtractSlabs().Single().ReviewReason != "", "Uplift counted as gravity");
         fixture.MissingLive = true;

@@ -102,12 +102,24 @@ namespace AdvatechEtabsPlugin
                     return (false, $"Section '{newPropName}' could not be verified. Panel not assigned.");
                 _created[key] = newPropName;
 
+                // A failed or interrupted assignment may still have changed the live model.
+                slab.DesignStatus = "REVIEW";
+                slab.Notes = $"Assignment to '{slab.Name}' unconfirmed. Check ETABS and re-extract.";
                 int retAssign = _sapModel.AreaObj.SetProperty(slab.Name, newPropName);
                 if (retAssign != 0)
-                    return (false, $"SetProperty() failed for slab '{slab.Name}' (ret={retAssign}).");
+                    return (false, $"SetProperty returned {retAssign}. {slab.Notes}");
 
-                return (true, $"Slab '{slab.Name}' → {slab.Thickness:R} mm " +
-                              $"(property '{newPropName}', material '{matProp}').");
+                string assigned = "";
+                if (_sapModel.AreaObj.GetProperty(slab.Name, ref assigned) != 0 ||
+                    assigned != newPropName || !Matches(assigned, matProp, thickness))
+                    return (false, slab.Notes);
+
+                slab.SourceProperty = assigned;
+                slab.ModelThickness = slab.Thickness;
+                slab.DesignStatus = "APPLIED";
+                slab.Notes = $"Verified '{assigned}', {matProp}, {slab.Thickness:R} mm. " +
+                    "Check modifiers and reanalyse before using results.";
+                return (true, $"Slab '{slab.Name}': {slab.Notes}");
             }
             catch (Exception ex)
             {

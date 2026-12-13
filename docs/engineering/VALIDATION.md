@@ -11,6 +11,7 @@ The smoke executable links the actual gravity writer, reader, geometry, slab and
 - In N-mm, 1.5 and 3 kPa give 0.0015 and 0.003 N/mm2. Four perimeter beams receive 8 N/mm. No wall, opening, diagonal or column assignment. Repeat, simulate a failed write, reverse global Z, remove loads and check kip-ft conversions. In kN-m the wind reader includes the 6 m roof above the 3 m floor.
 - Fe550, M25, b = 1000 mm, d = 100 mm: limiting strain ratio 0.0035/(0.0055 + 0.87 x 550/200000) gives 32.48 kNm/m. Reject 33. At 13 m, the live-only uncracked strip with M = 20 kNm exceeds the 20 mm post-finish limit but not the 52 mm total limit. The equal-support square regression checks 180 mm2/m gross minimum steel on each axis, not the full Table 26 dataset.
 - Invalid Table 26 case, unavailable bar arrangement, rejected thickness trials, locked model and changed source section cannot justify a write. The failed 150 mm trial series ends at 340 mm and retains 150 mm, not an untested 350 mm.
+- End-to-end increase: use the same roof with a selected 20 mm X bar. Existing 150 mm is below 8 x 20; next trial 160 mm gives d = 130, Leff = 2.930 m, wu = 12.75 kPa, M = 13.68218 kNm/m, Ast = 251.826 mm2/m. Verify the assigned section and its material/thickness by readback. A simulated successful API return with no change must not count as applied. No live write or engineering acceptance implied.
 
 ## Seismic checks (India, IS 1893 Part 1:2016)
 

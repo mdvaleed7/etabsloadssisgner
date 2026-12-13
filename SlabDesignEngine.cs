@@ -35,13 +35,18 @@ namespace AdvatechEtabsPlugin
             double dbDist = slab.BarDiaDist;
 
             const int MAX_ITER = 20;
+            string lastFailure = "minimum thickness or bar diameter";
             for (int trial = 0; trial < MAX_ITER; trial++)
             {
                 slab.Thickness = original + 10 * trial;
                 if (slab.Thickness < Math.Max(100, 8 * Math.Max(dbMain, dbDist))) continue;
                 double d  = slab.Thickness - cover - dbMain / 2.0;
                 double dy = slab.Thickness - cover - dbMain - dbDist / 2.0;
-                if (d <= 0 || dy <= 0) continue;
+                if (d <= 0 || dy <= 0)
+                {
+                    lastFailure = "insufficient effective depth";
+                    continue;
+                }
                 // ── Effective spans (IS 456 Cl. 22.2) ─────────────────────
                 double Lx_eff = EffectiveSpanCalculator.CalculateEffectiveSpan(
                     slab.Lx, slab.SupportWidthX1, slab.SupportWidthX2,
@@ -124,7 +129,11 @@ namespace AdvatechEtabsPlugin
                 slab.Ast_y_top = ReinforcementDesignEngine.CalculateAst(
                     My_neg, dy, slab.Thickness, fck, fy, out bool over4);
 
-                if (over1 || over2 || over3 || over4) continue;
+                if (over1 || over2 || over3 || over4)
+                {
+                    lastFailure = "flexural capacity exceeded";
+                    continue;
+                }
 
                 bool twoWay = slab.Type == SlabType.TwoWay;
                 var xb = ReinforcementDesignEngine.Detail(slab.Ast_x_bot, d, dbMain, true);
@@ -132,14 +141,22 @@ namespace AdvatechEtabsPlugin
                 var yb = ReinforcementDesignEngine.Detail(slab.Ast_y_bot, dy, dbDist, twoWay);
                 var yt = ReinforcementDesignEngine.Detail(slab.Ast_y_top, dy, dbDist, twoWay);
                 if (xb.Area < slab.Ast_x_bot || xt.Area < slab.Ast_x_top ||
-                    yb.Area < slab.Ast_y_bot || yt.Area < slab.Ast_y_top) continue;
+                    yb.Area < slab.Ast_y_bot || yt.Area < slab.Ast_y_top)
+                {
+                    lastFailure = "selected bars cannot provide the required steel";
+                    continue;
+                }
 
                 double M_service = ax_pos_use * totalService * Lx_m * Lx_m;
                 double M_perm    = ax_pos_use * totalDL      * Lx_m * Lx_m;
 
                 var defl = Is456DeflectionEngine.CheckThickness(
                     slab, M_service, M_perm, xb.Area, fck, fy, Lx_eff);
-                if (defl.Status != "SAFE") continue;
+                if (defl.Status != "SAFE")
+                {
+                    lastFailure = $"deflection ratio {slab.DeflectionRatio:F2} exceeds 1";
+                    continue;
+                }
 
                 slab.Bars_x_bot = xb.Text;
                 slab.Bars_x_top = xt.Text;
@@ -156,7 +173,8 @@ namespace AdvatechEtabsPlugin
             slab.Thickness = original;
             slab.ClearDesign();
             slab.DesignStatus = "REVISE";
-            slab.Notes = $"No acceptable trial through {original + 10 * (MAX_ITER - 1):F1} mm. Original retained.";
+            slab.Notes = $"Last trial {original + 10 * (MAX_ITER - 1):F1} mm: {lastFailure}. " +
+                $"No acceptable trial. Original {original:F1} mm retained.";
         }
     }
 }
