@@ -51,7 +51,8 @@ namespace AdvatechEtabsPlugin
             // Limiting xu/d (IS 456 Cl. 38.1, Fig. 21)
             double xu_max_d = fy <= 250 ? 0.53 :
                               fy <= 415 ? 0.48 :
-                              0.46;                        // Fe500 / Fe550
+                              fy <= 500 ? 0.46 :
+                              0.0035 / (0.0035 + 0.002 + 0.87 * fy / 200000);
 
             double R_lim  = 0.36 * fck * xu_max_d * (1 - 0.42 * xu_max_d);
             double Mu_lim = R_lim * b * d * d;             // N·mm
@@ -105,46 +106,25 @@ namespace AdvatechEtabsPlugin
         /// (75 mm ≤ s ≤ s_max) and supplies ≥ Ast,req is selected.</param>
         public static string SelectBars(
             double Ast_req, double d, bool isMainSteel = true,
-            int[] preferredDiameters = null)
+            int[]? preferredDiameters = null)
         {
             if (Ast_req <= 0) return "None";
-            preferredDiameters ??= new[] { 8, 10, 12, 16 };
-
-            double maxSpacingMain = Math.Min(3 * d, 300);   // IS 456 Cl. 26.3.3 (b)
-            double maxSpacingDist = Math.Min(5 * d, 450);
-            double maxSpacing     = isMainSteel ? maxSpacingMain : maxSpacingDist;
-
-            foreach (int barDia in preferredDiameters)
+            foreach (int dia in preferredDiameters ?? new[] { 8, 10, 12, 16 })
             {
-                double areaOneBar = Math.PI * barDia * barDia / 4.0;
-
-                // Spacing that *exactly* meets Ast,req
-                double reqSpacing = 1000.0 * areaOneBar / Ast_req;
-
-                // PATCH v3: if even at the minimum 75 mm spacing this bar
-                // diameter cannot supply Ast,req, escalate to the next bar.
-                if (reqSpacing < 75.0) continue;
-
-                // Snap DOWN to nearest 5 mm so provided Ast ≥ Ast,req.
-                double spacing = Math.Floor(reqSpacing / 5.0) * 5.0;
-
-                // Respect maximum-spacing rule (a slab needs steel for crack
-                // control even when flexural demand is tiny).
-                if (spacing > maxSpacing)
-                    spacing = Math.Floor(maxSpacing / 5.0) * 5.0;
-
-                if (spacing >= 75.0)
-                {
-                    double AstProv = 1000.0 * areaOneBar / spacing;
-                    return $"T{barDia} @ {spacing:F0} c/c (As,p={AstProv:F0} mm²/m)";
-                }
+                var bars = Detail(Ast_req, d, dia, isMainSteel);
+                if (bars.Area >= Ast_req) return bars.Text;
             }
+            return "REVISE DEPTH";
+        }
 
-            // Even the largest configured bar at 75 mm c/c can't carry Ast,req.
-            int biggest = preferredDiameters[preferredDiameters.Length - 1];
-            double bigArea = Math.PI * biggest * biggest / 4.0;
-            double AstAt75 = 1000.0 * bigArea / 75.0;
-            return $"T{biggest} @ 75 c/c (As,p={AstAt75:F0} < req {Ast_req:F0} — REVISE DEPTH)";
+        internal static (double Area, string Text) Detail(double required, double d, double dia, bool main)
+        {
+            double area = Math.PI * dia * dia / 4;
+            double max = main ? Math.Min(3 * d, 300) : Math.Min(5 * d, 450);
+            double spacing = 5 * Math.Floor(Math.Min(max, 1000 * area / required) / 5);
+            if (!(spacing >= 75)) return (0, "REVISE DEPTH");
+            double provided = 1000 * area / spacing;
+            return (provided, $"T{dia} @ {spacing:F0} c/c (As,p={provided:F0} mm²/m)");
         }
     }
 }

@@ -1,6 +1,7 @@
 using EtabsWindAutomation;
 
 ETABSv1.SlabChecks.Run();
+DesignChecks.Run();
 
 var settings = new WindSettings
 {

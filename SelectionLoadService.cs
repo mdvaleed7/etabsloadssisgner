@@ -88,11 +88,20 @@ namespace AdvatechEtabsPlugin
                 return sb.ToString();
             }
 
+            var units = GravityUnits.From(_sapModel.GetPresentUnits());
+            var geometry = new GeometricTopologyAnalyzer(_sapModel, units);
+            double pressure = units.Area(pressure_kNm2);
             int ok = 0, fail = 0;
             foreach (var a in areas)
             {
+                if (geometry.Floor(a).Length == 0 ||
+                    !EtabsDataExtractor.ReadSlab(_sapModel, a, out _, out _, out _, out _))
+                {
+                    fail++;
+                    continue;
+                }
                 int r = _sapModel.AreaObj.SetLoadUniform(
-                    a, loadPattern, pressure_kNm2, DIR_GRAVITY, true, "Global", eItemType.Objects);
+                    a, loadPattern, pressure, DIR_GRAVITY, true, "Global", eItemType.Objects);
                 if (r == 0) ok++; else fail++;
             }
 
@@ -123,17 +132,21 @@ namespace AdvatechEtabsPlugin
                 return sb.ToString();
             }
 
-            int ok = 0, fail = 0, skippedCols = 0;
-            foreach (var f in frames)
+            var units = GravityUnits.From(_sapModel.GetPresentUnits());
+            double load = units.Line(wall.TotalLineLoad_kNm);
+            var selected = frames.ToHashSet();
+            int ok = 0, fail = 0, skippedCols = frames.Count;
+            foreach (var (f, _, _) in new GeometricTopologyAnalyzer(_sapModel, units).Beams())
             {
-                if (IsColumn(f)) { skippedCols++; continue; }
-                int r = ApplyBeamLineLoad(f, loadPattern, wall.TotalLineLoad_kNm);
+                if (!selected.Contains(f)) continue;
+                skippedCols--;
+                int r = ApplyBeamLineLoad(f, loadPattern, load);
                 if (r == 0) ok++; else fail++;
             }
 
             sb.AppendLine($"  {description}: {wall.TotalLineLoad_kNm:F2} kN/m under '{loadPattern}' " +
                           $"→ {ok} beam(s)" +
-                          (skippedCols > 0 ? $", {skippedCols} column(s) skipped" : "") +
+                (skippedCols > 0 ? $", {skippedCols} non-horizontal/invalid frame(s) skipped" : "") +
                           (fail > 0 ? $", {fail} failed" : "") + ".");
             sb.Append(wall.Breakdown);
             return sb.ToString();
@@ -144,7 +157,7 @@ namespace AdvatechEtabsPlugin
         /// Finds beams whose mid-elevation matches a target storey elevation and
         /// whose footprint lies under the supplied wall line, then applies the
         /// wall line load.  Used when the engineer prefers automatic detection to
-        /// manual selection.  Handles inclined beams (uses 3-D length implicitly).
+        /// manual selection. Endpoints and story elevation are in model units.
         /// </summary>
         public string AssignWallToDetectedBeams(string loadPattern, WallLoadResult wall,
                                                 double wallStartX, double wallStartY,
@@ -155,36 +168,22 @@ namespace AdvatechEtabsPlugin
             var sb = new StringBuilder();
             EtabsModelGuard.EnsureUnlocked(_sapModel, sb);
 
-            double perM = UnitsPerMetre();
-            double tol = tolerance_m * perM;
-
-            int nFrames = 0; string[] frameNames = null;
-            if (_sapModel.FrameObj.GetNameList(ref nFrames, ref frameNames) != 0 || frameNames == null)
-            {
-                sb.AppendLine("  No frame objects in model.");
-                return sb.ToString();
-            }
+            var units = GravityUnits.From(_sapModel.GetPresentUnits());
+            double load = units.Line(wall.TotalLineLoad_kNm);
+            if (!double.IsFinite(tolerance_m) || tolerance_m < 0 ||
+                (wallStartX == wallEndX && wallStartY == wallEndY))
+                throw new ArgumentException("Check wall segment and tolerance.");
+            bool OnWall(GeometricTopologyAnalyzer.Point p) =>
+                Math.Abs(p.Z - storeyElevation * units.Metres) <= tolerance_m &&
+                PointToSegmentDistance(p.X, p.Y, wallStartX * units.Metres, wallStartY * units.Metres,
+                    wallEndX * units.Metres, wallEndY * units.Metres) <= tolerance_m;
 
             int ok = 0, fail = 0, matched = 0;
-            foreach (var f in frameNames)
+            foreach (var (f, a, b) in new GeometricTopologyAnalyzer(_sapModel, units).Beams())
             {
-                string p1 = "", p2 = "";
-                if (_sapModel.FrameObj.GetPoints(f, ref p1, ref p2) != 0) continue;
-                double x1=0,y1=0,z1=0,x2=0,y2=0,z2=0;
-                _sapModel.PointObj.GetCoordCartesian(p1, ref x1, ref y1, ref z1);
-                _sapModel.PointObj.GetCoordCartesian(p2, ref x2, ref y2, ref z2);
-
-                double midZ = (z1 + z2) / 2.0;
-                if (Math.Abs(midZ - storeyElevation) > tol) continue;   // wrong storey
-                if (Math.Abs(z2 - z1) > Math.Sqrt((x2 - x1)*(x2 - x1) + (y2 - y1)*(y2 - y1))) continue; // column
-
-                // Beam midpoint must lie close to the wall segment in plan.
-                double mx = (x1 + x2) / 2.0, my = (y1 + y2) / 2.0;
-                double dist = PointToSegmentDistance(mx, my, wallStartX, wallStartY, wallEndX, wallEndY);
-                if (dist > tol) continue;
-
+                if (!OnWall(a) || !OnWall(b)) continue;
                 matched++;
-                int r = ApplyBeamLineLoad(f, loadPattern, wall.TotalLineLoad_kNm);
+                int r = ApplyBeamLineLoad(f, loadPattern, load);
                 if (r == 0) ok++; else fail++;
             }
 
@@ -195,33 +194,9 @@ namespace AdvatechEtabsPlugin
         }
 
         // ── helpers ──────────────────────────────────────────────────────────
-        private int ApplyBeamLineLoad(string frame, string pattern, double load_kNm) =>
-            _sapModel.FrameObj.SetLoadDistributed(
-                frame, pattern, MYTYPE_FORCE, DIR_GRAVITY,
-                0.0, 1.0, load_kNm, load_kNm, "Global",
-                RelDist: true, Replace: true, ItemType: eItemType.Objects);
-
-        private bool IsColumn(string frame)
-        {
-            string p1 = "", p2 = "";
-            if (_sapModel.FrameObj.GetPoints(frame, ref p1, ref p2) != 0) return false;
-            double x1=0,y1=0,z1=0,x2=0,y2=0,z2=0;
-            _sapModel.PointObj.GetCoordCartesian(p1, ref x1, ref y1, ref z1);
-            _sapModel.PointObj.GetCoordCartesian(p2, ref x2, ref y2, ref z2);
-            double dz = Math.Abs(z2 - z1);
-            double dxy = Math.Sqrt((x2 - x1)*(x2 - x1) + (y2 - y1)*(y2 - y1));
-            return dz > dxy;
-        }
-
-        private double UnitsPerMetre()
-        {
-            string u = _sapModel.GetPresentUnits().ToString();
-            if (u.Contains("_mm_")) return 1000.0;
-            if (u.Contains("_cm_")) return 100.0;
-            if (u.Contains("_in_")) return 39.3701;
-            if (u.Contains("_ft_")) return 3.28084;
-            return 1.0;
-        }
+        private int ApplyBeamLineLoad(string frame, string pattern, double value) =>
+            _sapModel.FrameObj.SetLoadDistributed(frame, pattern, MYTYPE_FORCE, DIR_GRAVITY,
+                0, 1, value, value, "Global", true, true, eItemType.Objects);
 
         private static double PointToSegmentDistance(double px, double py,
                                                      double ax, double ay, double bx, double by)

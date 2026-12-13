@@ -28,7 +28,6 @@ namespace AdvatechEtabsPlugin
         private NumericUpDown _numSlabCover;
         private ComboBox _cmbSlabBarMain;
         private ComboBox _cmbSlabBarDist;
-        private NumericUpDown _numSlabFckOverride;
         private Button _btnPushSelectedSlab;
         private Button _btnPushAllSlabs;
         private Label _lblSlabName;
@@ -105,15 +104,26 @@ namespace AdvatechEtabsPlugin
         // ── Build BuildingConfig from form values ─────────────────────────────
         private BuildingConfig BuildConfig()
         {
-            // Parse R factor
-            if (!double.TryParse(txtR.Text, out double rVal)) rVal = 5.0;
-            if (!double.TryParse(txtDamp.Text, out double dampPct)) dampPct = 5.0;
-            if (!int.TryParse(txtModes.Text, out int nModes)) nModes = 12;
-            if (!double.TryParse(txtLL.Text, out double ll)) ll = 4.0;
-            if (!double.TryParse(txtSDL.Text, out double sdl)) sdl = 1.5;
-            if (!double.TryParse(txtRoofLL.Text, out double roofLL)) roofLL = 1.5;
-            if (!double.TryParse(txtCladding.Text, out double clad)) clad = 8.0;
-            if (!double.TryParse(txtParapet.Text, out double par)) par = 2.0;
+            if (_sapModel.GetModelIsLocked())
+                throw new InvalidOperationException("Review results and unlock the model manually.");
+            static double Read(TextBox field, string label)
+            {
+                if (!double.TryParse(field.Text, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.CurrentCulture, out double value) ||
+                    !double.IsFinite(value) || value < 0)
+                    throw new ArgumentException($"Invalid {label}. Enter a finite nonnegative number.");
+                return value;
+            }
+            double rVal = Read(txtR, "R");
+            double dampPct = Read(txtDamp, "damping");
+            if (rVal <= 0 || dampPct <= 0 || dampPct > 30 ||
+                !int.TryParse(txtModes.Text, out int nModes) || nModes < 1)
+                throw new ArgumentException("Check R, damping and mode count.");
+            double ll = Read(txtLL, "floor live load");
+            double sdl = Read(txtSDL, "SDL");
+            double roofLL = Read(txtRoofLL, "roof live load");
+            double clad = Read(txtCladding, "cladding load");
+            double par = Read(txtParapet, "parapet load");
 
             SeismicZone zone = cbZone.SelectedIndex switch
             {
@@ -166,41 +176,6 @@ namespace AdvatechEtabsPlugin
             };
         }
 
-        // ── Input validation ──────────────────────────────────────────────────
-        /// <summary>
-        /// Validates the form inputs. Returns true if OK; otherwise reports the
-        /// first problem so the workflow does not push garbage into ETABS.
-        /// </summary>
-        private bool ValidateInputs()
-        {
-            string err = null;
-
-            if (!double.TryParse(txtR.Text, out double r) || r <= 0)
-                err = "R factor must be a positive number.";
-            else if (!double.TryParse(txtDamp.Text, out double d) || d <= 0 || d > 30)
-                err = "Damping ratio (%) must be between 0 and 30.";
-            else if (!int.TryParse(txtModes.Text, out int m) || m < 1)
-                err = "Number of modes must be a positive integer.";
-            else if (!double.TryParse(txtLL.Text, out double ll) || ll < 0)
-                err = "Floor live load must be a non-negative number.";
-            else if (!double.TryParse(txtSDL.Text, out double sdl) || sdl < 0)
-                err = "SDL must be a non-negative number.";
-            else if (!double.TryParse(txtRoofLL.Text, out double rll) || rll < 0)
-                err = "Roof live load must be a non-negative number.";
-            else if (!double.TryParse(txtCladding.Text, out double cl) || cl < 0)
-                err = "Cladding load must be a non-negative number.";
-            else if (!double.TryParse(txtParapet.Text, out double pp) || pp < 0)
-                err = "Parapet load must be a non-negative number.";
-
-            if (err != null)
-            {
-                LogError("Input validation: " + err);
-                MessageBox.Show(err, "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-            return true;
-        }
-
         /// <summary>
         /// Common guard + busy-state wrapper for every load step: connection check,
         /// input validation, tab switch, wait cursor, and button enable/disable.
@@ -208,7 +183,6 @@ namespace AdvatechEtabsPlugin
         private void RunGuarded(string title, Action<BuildingConfig> work)
         {
             if (_sapModel == null) { LogError("Not connected to ETABS."); return; }
-            if (!ValidateInputs()) return;
 
             mainTabs.SelectedTab = tabLoads;
             SetBusy(true);
@@ -245,7 +219,7 @@ namespace AdvatechEtabsPlugin
 
         private void RunStep3() =>
             RunGuarded("Assign Gravity Loads",
-                cfg => Log("\n" + _assigner.AssignAllLoads(cfg)));
+                cfg => { if (ConfirmGravity()) Log("\n" + _assigner.AssignAllLoads(cfg)); });
 
         private void RunStep4() =>
             RunGuarded("Create Load Combinations",
@@ -253,6 +227,7 @@ namespace AdvatechEtabsPlugin
 
         private void RunAllSteps()
         {
+            if (!ConfirmGravity()) return;
             RunGuarded("Run All", cfg =>
             {
                 Log("\n==========================================");
@@ -260,13 +235,14 @@ namespace AdvatechEtabsPlugin
                 Log($"  {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
                 Log("==========================================");
 
+                _caseCreator.VerifySpectrum(cfg);
                 Log("\n" + _patCreator.CreateAllPatterns(cfg));
                 Log("\n" + _caseCreator.CreateAllCases(cfg));
                 Log("\n" + _assigner.AssignAllLoads(cfg));
                 Log("\n" + _comboCreator.CreateAllCombinations(cfg));
 
                 Log("\n[DONE] All steps complete. Refresh the ETABS view and verify.");
-                Log("   - A seismic mass source was set automatically (verify Define > Mass Source).");
+                Log("   - Mass source unchanged. Review seismic weight in Define > Mass Source.");
                 Log("   - Apply IS 875 Part 3 wind pressures via the Wind Automation tab.");
             });
         }
@@ -367,7 +343,7 @@ namespace AdvatechEtabsPlugin
 
         private void SetupSlabTab()
         {
-            _tabSlabs = new TabPage("Slab Designer");
+            _tabSlabs = new TabPage("Slab Screening");
             _tabSlabs.Padding = new Padding(10);
 
             var rightPanel = new Panel
@@ -397,8 +373,8 @@ namespace AdvatechEtabsPlugin
             _dgvSlabs.Columns.Add("Type", "Type");
             _dgvSlabs.Columns.Add("Dim", "Lx x Ly (mm)");
             _dgvSlabs.Columns.Add("Thickness", "D (mm)");
-            _dgvSlabs.Columns.Add("Ast", "Ast (mm2/m)");
-            _dgvSlabs.Columns.Add("Bars", "Bars");
+            _dgvSlabs.Columns.Add("Ast", "X Ast (mm2/m)");
+            _dgvSlabs.Columns.Add("Bars", "X bars");
             _dgvSlabs.Columns.Add("Status", "Status");
             _dgvSlabs.SelectionChanged += (s, e) => SlabSelectionChanged();
 
@@ -406,7 +382,7 @@ namespace AdvatechEtabsPlugin
             {
                 Dock = DockStyle.Bottom,
                 Height = 42,
-                Text = "Extract and Design Slabs"
+                Text = "Extract and Screen Slabs"
             };
             btnExtractSlabs.Click += (s, e) => ExtractAndDesignSlabs();
 
@@ -425,17 +401,28 @@ namespace AdvatechEtabsPlugin
             {
                 Text = "Design Inputs",
                 Dock = DockStyle.Top,
-                Height = 190
+                Height = 155
             };
 
             _cmbSlabFy = MakeSideCombo(inputGroup, "Steel grade fy:", 24,
                 new[] { "Fe250 (250)", "Fe415 (415)", "Fe500 (500)", "Fe550 (550)" }, 2);
-            _numSlabCover = MakeSideNumber(inputGroup, "Clear cover (mm):", 54, 15, 75, 20);
+            _numSlabCover = MakeSideNumber(inputGroup, "Clear cover (mm):", 54, 20, 75, 20);
             _cmbSlabBarMain = MakeSideCombo(inputGroup, "Main bar dia:", 84,
                 new[] { "8", "10", "12", "16", "20", "25" }, 1);
             _cmbSlabBarDist = MakeSideCombo(inputGroup, "Dist. bar dia:", 114,
                 new[] { "8", "10", "12", "16", "20", "25" }, 0);
-            _numSlabFckOverride = MakeSideNumber(inputGroup, "fck fallback:", 144, 15, 60, 25);
+
+            void InvalidateScreening(object? sender, EventArgs args)
+            {
+                _currentSlabs.Clear();
+                _dgvSlabs.Rows.Clear();
+                ClearSlabDetails();
+                _btnPushAllSlabs.Enabled = false;
+            }
+            _cmbSlabFy.SelectedIndexChanged += InvalidateScreening;
+            _numSlabCover.ValueChanged += InvalidateScreening;
+            _cmbSlabBarMain.SelectedIndexChanged += InvalidateScreening;
+            _cmbSlabBarDist.SelectedIndexChanged += InvalidateScreening;
 
             var detailGroup = new GroupBox
             {
@@ -464,7 +451,7 @@ namespace AdvatechEtabsPlugin
 
             _btnPushAllSlabs = new Button
             {
-                Text = "Push All Optimized Thicknesses",
+                Text = "Apply Eligible Increases",
                 Location = new Point(14, 406),
                 Size = new Size(330, 34),
                 Enabled = false
@@ -539,6 +526,10 @@ namespace AdvatechEtabsPlugin
             try
             {
                 AppendWindLog($"Running wind automation at {DateTime.Now:yyyy-MM-dd HH:mm:ss}...");
+                if (MessageBox.Show("Apply configured wind forces, patterns, loads, modifiers and combinations? " +
+                    "Verify settings and backup first. Reanalyse after changes.", "Wind automation",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes) return;
                 WindPluginRunner.Run(_sapModel);
 
                 var logPath = Path.Combine(AppContext.BaseDirectory, "wind-automation-log.txt");
@@ -564,6 +555,18 @@ namespace AdvatechEtabsPlugin
             _rtbWindLog.ScrollToCaret();
         }
 
+        private bool ConfirmGravity() => MessageBox.Show(
+            "Replace SDL and live uniform loads on eligible floor slabs and SDL distributed loads on perimeter beams? " +
+            "Confirm story levels, perimeter, patterns and backup first. Reanalyse after changes.",
+            "Apply gravity loads", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+        private bool ConfirmSlabs(int count) => MessageBox.Show(
+            $"Apply {count} preliminary thickness increase(s)? Confirm independent engineering checks " +
+            "and a backup. New thin-shell sections do not copy modifiers. Recheck properties and reanalyse.",
+            "Apply slab sections", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
         private void ExtractAndDesignSlabs()
         {
             if (_sapModel == null)
@@ -575,6 +578,7 @@ namespace AdvatechEtabsPlugin
             mainTabs.SelectedTab = _tabSlabs;
             try
             {
+                _btnPushAllSlabs.Enabled = false;
                 _dgvSlabs.Rows.Clear();
                 _currentSlabs.Clear();
                 ClearSlabDetails();
@@ -585,7 +589,6 @@ namespace AdvatechEtabsPlugin
                     UserCover = (double)_numSlabCover.Value,
                     UserBarDiaMain = ParseSelectedInt(_cmbSlabBarMain, 10),
                     UserBarDiaDist = ParseSelectedInt(_cmbSlabBarDist, 8),
-                    DefaultFck = (double)_numSlabFckOverride.Value
                 };
 
                 _currentSlabs.AddRange(extractor.ExtractSlabs());
@@ -602,14 +605,15 @@ namespace AdvatechEtabsPlugin
                         slab.Name,
                         slab.Type.ToString(),
                         $"{slab.Lx:F0} x {slab.Ly:F0}",
-                        slab.Thickness.ToString("F0"),
-                        astDisplay.ToString("F0"),
+                        slab.Thickness > 0 ? slab.Thickness.ToString("F1") : "-",
+                        slab.DesignStatus == "CANDIDATE" ? astDisplay.ToString("F0") : "-",
                         barsDisplay,
                         slab.DesignStatus);
                     _dgvSlabs.Rows[rowIndex].Tag = slab;
                 }
 
-                _btnPushAllSlabs.Enabled = _currentSlabs.Count > 0;
+                SlabSelectionChanged();
+                _btnPushAllSlabs.Enabled = _currentSlabs.Exists(s => s.CanPush);
 
                 if (_currentSlabs.Count == 0)
                 {
@@ -617,7 +621,7 @@ namespace AdvatechEtabsPlugin
                 }
                 else
                 {
-                    Log($"Slab designer completed: {_currentSlabs.Count} slab(s) extracted and designed.");
+                    Log($"Preliminary slab screening: {_currentSlabs.Count} panel(s); review results before use.");
                 }
             }
             catch (Exception ex)
@@ -655,14 +659,14 @@ namespace AdvatechEtabsPlugin
             }
 
             _lblSlabName.Text = "Slab: " + slab.Name;
-            _lblSlabThickness.Text = $"Thickness: {slab.Thickness:F0} mm";
+            _lblSlabThickness.Text = $"Model: {slab.ModelThickness:F1} mm; trial: {slab.Thickness:F1} mm";
             _lblSlabStatus.Text = "Status: " + slab.DesignStatus;
             _lblSlabMaterials.Text =
                 $"fck={slab.Fck:F0} MPa, fy={slab.Fy:F0} MPa, cover={slab.Cover:F0} mm";
             _lblSlabTopSteel.Text = $"Top steel: X {slab.Bars_x_top}; Y {slab.Bars_y_top}";
             _lblSlabBottomSteel.Text = $"Bottom steel: X {slab.Bars_x_bot}; Y {slab.Bars_y_bot}";
             _lblSlabNotes.Text = "Notes: " + slab.Notes;
-            _btnPushSelectedSlab.Enabled = true;
+            _btnPushSelectedSlab.Enabled = slab.CanPush;
         }
 
         private void ClearSlabDetails()
@@ -692,8 +696,8 @@ namespace AdvatechEtabsPlugin
                 return;
             }
 
-            var updater = new EtabsModelUpdater(_sapModel);
-            updater.PushOptimizedThickness(slab);
+            if (!slab.CanPush || !ConfirmSlabs(1)) return;
+            new EtabsModelUpdater(_sapModel).PushOptimizedThickness(slab);
         }
 
         private void PushAllSlabs()
@@ -704,12 +708,14 @@ namespace AdvatechEtabsPlugin
                 return;
             }
 
+            var eligible = _currentSlabs.FindAll(s => s.CanPush);
+            if (eligible.Count == 0 || !ConfirmSlabs(eligible.Count)) return;
             var updater = new EtabsModelUpdater(_sapModel);
             int ok = 0;
             int fail = 0;
             var failures = new System.Text.StringBuilder();
 
-            foreach (var slab in _currentSlabs)
+            foreach (var slab in eligible)
             {
                 var (success, message) = updater.PushOptimizedThicknessSilent(slab);
                 if (success)
@@ -725,7 +731,7 @@ namespace AdvatechEtabsPlugin
 
             updater.TryRefreshView();
 
-            string summary = $"Pushed {ok} slab(s) successfully.";
+            string summary = $"Applied {ok} increase(s); {_currentSlabs.Count - eligible.Count} ineligible panel(s) skipped.";
             if (fail > 0)
             {
                 summary += Environment.NewLine + $"{fail} slab(s) failed:" +

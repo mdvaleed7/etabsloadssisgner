@@ -97,10 +97,10 @@ namespace AdvatechEtabsPlugin
                            "(W from Define ▸ Mass Source)");
 
             // IS 1893 Cl.7.2.2 — minimum design horizontal coefficient warning.
-            double ahMin = MinimumAh(s);
+            double ahMin = SeismicHelper.MinimumBaseShearRatio(s.Zone);
+            log.AppendLine($"  Table 7 minimum VB/W = {ahMin:F4}; verify separately in ETABS.");
             if (ah < ahMin)
-                log.AppendLine($"  NOTE  Ah {ah:F4} is below the IS 1893 Cl. 7.2.2 floor {ahMin:F4}; " +
-                               "the design base shear may be governed by the minimum coefficient.");
+                log.AppendLine("  REVIEW: calculated Ah is below minimum. No automatic rescaling.");
 
             // ── 4. Load pattern + auto-seismic assignment ─────────────────────
             string pat = string.IsNullOrWhiteSpace(s.PatternName)
@@ -119,22 +119,6 @@ namespace AdvatechEtabsPlugin
                                "with the parameters above, manually.");
 
             return log.ToString();
-        }
-
-        // ── IS 1893 Cl. 7.2.2 minimum design horizontal seismic coefficient ──
-        // For T ≤ 0.5 s the floor is Ah,min = Z/2·... in practice the code gives
-        // a tabulated minimum VB/W by zone; we use the common Z·(I/R) plateau
-        // expression as a conservative reference for the warning only.
-        private static double MinimumAh(SeismicData s)
-        {
-            // Conservative reference: the plateau value at Sa/g = 2.5 scaled by
-            // a code floor multiplier is not mandated as a coefficient, so we
-            // simply flag when Ah falls below the rock-plateau-equivalent floor
-            // Z/2 · I/R · (the soil-independent rising-branch value at 0.1 s).
-            double saFloor = SeismicHelper.GetSpectralAcceleration(s.SoilType, 0.40);
-            return (s.ZoneFactor / 2.0) * (s.ImportanceFactorValue / s.R) * saFloor * 0.0;
-            // Multiplier 0.0 disables the hard floor by default (the static
-            // method does not impose an Ah floor); kept as an extension point.
         }
 
         private void EnsureQuakePattern(string name, StringBuilder log)
@@ -164,18 +148,19 @@ namespace AdvatechEtabsPlugin
             string[] storyNames = null; double[] elev = null, ht = null;
             bool[] master = null; string[] simTo = null; bool[] splice = null; double[] spliceHt = null;
 
-            int ret = _sapModel.Story.GetStories(ref nStories, ref storyNames, ref elev,
-                ref ht, ref master, ref simTo, ref splice, ref spliceHt);
+            double minElev = 0;
+            int[] colors = [];
+            int ret = _sapModel.Story.GetStories_2(ref minElev, ref nStories, ref storyNames, ref elev,
+                ref ht, ref master, ref simTo, ref splice, ref spliceHt, ref colors);
 
-            if (ret != 0 || nStories == 0 || elev == null)
+            if (ret != 0 || nStories < 1 || elev?.Length != nStories || !elev.All(double.IsFinite))
             {
                 sb.AppendLine("  WARN  could not read storey table — supply building height manually.");
                 log = sb.ToString();
                 return 0;
             }
 
-            double maxElev = double.MinValue, minElev = double.MaxValue;
-            foreach (var e in elev) { if (e > maxElev) maxElev = e; if (e < minElev) minElev = e; }
+            double maxElev = elev.Max();
 
             double perM = UnitsPerMetre();
             double h_m = (maxElev - minElev) / perM;
@@ -191,7 +176,6 @@ namespace AdvatechEtabsPlugin
         private double DetectBaseDimension(bool xDirection, out string log)
         {
             var sb = new StringBuilder();
-            int n = 0; string[] pts = null;
             // Use frame/area corner points via PointObj over all area objects.
             int na = 0; string[] areas = null;
             _sapModel.AreaObj.GetNameList(ref na, ref areas);
@@ -234,14 +218,6 @@ namespace AdvatechEtabsPlugin
             return d > 0 ? d : 0;
         }
 
-        private double UnitsPerMetre()
-        {
-            string u = _sapModel.GetPresentUnits().ToString();
-            if (u.Contains("_mm_")) return 1000.0;
-            if (u.Contains("_cm_")) return 100.0;
-            if (u.Contains("_in_")) return 39.3701;
-            if (u.Contains("_ft_")) return 3.28084;
-            return 1.0;
-        }
+        private double UnitsPerMetre() => 1 / GravityUnits.From(_sapModel.GetPresentUnits()).Metres;
     }
 }

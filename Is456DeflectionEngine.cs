@@ -37,6 +37,8 @@ namespace AdvatechEtabsPlugin
         private static double GetAlpha(SlabData slab)
         {
             if (slab.Type == SlabType.Cantilever) return 1.0 / 4.0;
+            if (slab.Type == SlabType.OneWay && !slab.IsContinuousX1 && !slab.IsContinuousX2)
+                return 5.0 / 48.0;
             switch (slab.BoundaryCase)
             {
                 case 1:
@@ -51,7 +53,9 @@ namespace AdvatechEtabsPlugin
         private static double GetK3(SlabData slab)
         {
             if (slab.Type == SlabType.Cantilever) return 0.5;
-            if (slab.BoundaryCase == 1)           return 0.083; // fully continuous
+            if (slab.Type == SlabType.OneWay && !slab.IsContinuousX1 && !slab.IsContinuousX2)
+                return 0.125;
+            if (slab.BoundaryCase == 1) return 0.083;
             if (slab.BoundaryCase >= 5)           return 0.125; // simply supported
             return 0.086;                                        // one end continuous
         }
@@ -137,7 +141,9 @@ namespace AdvatechEtabsPlugin
 
             // ── Total long-term deflection ───────────────────────────────
             double a_total = ai + a_cc + a_s;
-            double a_post  = a_cc + a_s;
+            // Assume live load is applied after finishes.
+            double a_post = Math.Max(0, ai - a_perm_elastic) + a_cc + a_s;
+            slab.DeflectionRatio = Math.Max(a_total / limitA, a_post / limitB);
 
             bool passA = a_total <= limitA;
             bool passB = a_post  <= limitB;

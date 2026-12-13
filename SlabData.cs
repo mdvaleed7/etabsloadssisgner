@@ -45,14 +45,32 @@ namespace AdvatechEtabsPlugin
 
         // ── Loads (kN/m²) ──────────────────────────────────────────────────
         // DeadLoad here represents the user-applied dead pressure only.
-        // Self-weight (D × 25 kN/m³) is added by the design engine — never
-        // double-counted with ETABS "Self Weight Multiplier".
+        // Self-weight is added once from the material unit weight.
+        public double UnitWeight { get; set; } = 25;
+        public double ModelThickness { get; set; }
+        public string SourceProperty { get; set; } = "";
+        public string ReviewReason { get; set; } = "";
+        public bool CanPush => DesignStatus == "CANDIDATE" && !IsOverReinforced &&
+            Type is SlabType.OneWay or SlabType.TwoWay && ReviewReason == "" &&
+            SourceProperty.Length > 0 && ModelThickness > 0 && Thickness > ModelThickness &&
+            double.IsFinite(Thickness);
+
+        internal void ClearDesign()
+        {
+            DesignStatus = "REVIEW";
+            Notes = ReviewReason;
+            DeflectionRatio = 0;
+            IsOverReinforced = false;
+            Ast_x_bot = Ast_x_top = Ast_y_bot = Ast_y_top = 0;
+            Bars_x_bot = Bars_x_top = Bars_y_bot = Bars_y_top = PunchingShearStatus = "";
+        }
+
         public double DeadLoad { get; set; }
         public double LiveLoad { get; set; }
         public double SuperimposedDeadLoad { get; set; }
 
         // ── Classification ────────────────────────────────────────────────
-        public SlabType Type { get; set; }
+        public SlabType Type { get; set; } = SlabType.Unknown;
         public int BoundaryCase { get; set; }            // 1–9 (IS 456 Table 26)
         public SupportCondition Support { get; set; }    // for OneWay
 
@@ -60,7 +78,7 @@ namespace AdvatechEtabsPlugin
         // MaterialName  : exact concrete material string used in PropArea.SetSlab
         //                 round-trip (avoids creating a property with empty material).
         // Fck (N/mm²)   : extracted from the concrete material assigned to the slab.
-        //                 If extraction fails, falls back to UI value (default 25).
+        //                 Failed material reads require manual review.
         // Fy  (N/mm²)   : steel yield strength — chosen by the user (250/415/500/550).
         // Cover (mm)    : clear cover to main reinforcement (user input, default 20).
         // BarDiaMain    : main-bar diameter in mm (user input, default 10).

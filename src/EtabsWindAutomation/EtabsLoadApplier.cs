@@ -16,7 +16,12 @@ public sealed class EtabsLoadApplier
 
     public void EnsureWindPatternsAndCases(WindSettings settings)
     {
-        foreach (var name in WindPatternNames(settings.LoadNaming))
+        var names = WindPatternNames(settings.LoadNaming).ToArray();
+        if (names.Any(string.IsNullOrWhiteSpace) ||
+            names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
+            !string.Equals(settings.LoadApplication.CoordinateSystem, "Global", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Use distinct wind patterns and global coordinates.");
+        foreach (var name in names)
         {
             EnsureLoadPattern(name, eLoadPatternType.Wind);
             EnsureStaticLinearCase(name, name);
@@ -155,20 +160,14 @@ public sealed class EtabsLoadApplier
             var pointCount = 0;
             string[] pointNames = Array.Empty<string>();
             var ret = _sapModel.PointObj.GetNameListOnStory(row.StoryName, ref pointCount, ref pointNames);
-            if (ret != 0 || pointCount == 0)
-            {
-                _log.AppendLine($"WARN: No point objects found on story {row.StoryName}; skipped {loadPattern}.");
-                continue;
-            }
-
+            if (ret != 0 || pointCount < 1 || pointNames?.Length != pointCount ||
+                pointNames.Distinct().Count() != pointCount)
+                throw new InvalidOperationException($"Cannot distribute {loadPattern} on {row.StoryName}; check partial writes.");
             var forcePerPoint = forceSelector(row) / pointCount;
+            if (!double.IsFinite(forcePerPoint))
+                throw new InvalidOperationException($"Invalid force on {row.StoryName}.");
             foreach (var pointName in pointNames)
             {
-                if (settings.LoadApplication.ReplaceExistingWindPointLoads)
-                {
-                    _sapModel.PointObj.DeleteLoadForce(pointName, loadPattern, eItemType.Objects);
-                }
-
                 var values = new[]
                 {
                     globalXSign * forcePerPoint,
@@ -183,10 +182,10 @@ public sealed class EtabsLoadApplier
                     pointName,
                     loadPattern,
                     ref values,
-                    Replace: false,
+                    Replace: settings.LoadApplication.ReplaceExistingWindPointLoads,
                     CSys: settings.LoadApplication.CoordinateSystem,
                     ItemType: eItemType.Objects);
-                EtabsApi.WarnOnFailure(_log, ret, $"PointObj.SetLoadForce point={pointName} pattern={loadPattern}");
+                EtabsApi.Check(ret, $"PointObj.SetLoadForce point={pointName} pattern={loadPattern}");
             }
         }
     }
@@ -200,9 +199,17 @@ public sealed class EtabsLoadApplier
 
         var count = 0;
         string[] names = Array.Empty<string>();
-        _sapModel.LoadPatterns.GetNameList(ref count, ref names);
+        EtabsApi.Check(_sapModel.LoadPatterns.GetNameList(ref count, ref names), "LoadPatterns.GetNameList");
         if (names.Any(existing => existing.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
+            if (type == eLoadPatternType.Wind)
+            {
+                eLoadPatternType existingType = default;
+                double sw = 0;
+                if (_sapModel.LoadPatterns.GetLoadType(name, ref existingType) != 0 || existingType != type ||
+                    _sapModel.LoadPatterns.GetSelfWTMultiplier(name, ref sw) != 0 || sw != 0)
+                    throw new InvalidOperationException($"Check wind pattern {name}: type or self-weight mismatch.");
+            }
             return;
         }
 

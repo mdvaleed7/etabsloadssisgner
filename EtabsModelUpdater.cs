@@ -57,6 +57,8 @@ namespace AdvatechEtabsPlugin
         {
             try
             {
+                if (!slab.CanPush || _sapModel.GetModelIsLocked())
+                    return (false, "Only reviewed thickness increases on an unlocked model can be applied.");
                 if (string.IsNullOrWhiteSpace(slab.Name) || !double.IsFinite(slab.Thickness) || slab.Thickness <= 0)
                     return (false, "A panel name and a positive finite thickness are required.");
 
@@ -67,7 +69,12 @@ namespace AdvatechEtabsPlugin
                     _sapModel.PropMaterial.GetTypeOAPI(matProp, ref type, ref sym) != 0 || type != eMatType.Concrete)
                     return (false, $"Cannot verify the concrete material for '{slab.Name}'.");
 
-                double thickness = slab.Thickness / MillimetresPerUnit(_sapModel.GetPresentUnits().ToString());
+                double scale = MillimetresPerUnit(_sapModel.GetPresentUnits().ToString());
+                string source = "";
+                if (_sapModel.AreaObj.GetProperty(slab.Name, ref source) != 0 ||
+                    source != slab.SourceProperty || !Matches(source, matProp, slab.ModelThickness / scale))
+                    return (false, $"Source section for '{slab.Name}' changed or unavailable. Extract again.");
+                double thickness = slab.Thickness / scale;
                 var key = (matProp, slab.Thickness);
                 if (!_created.TryGetValue(key, out var newPropName))
                 {

@@ -2,64 +2,46 @@ using System;
 
 namespace AdvatechEtabsPlugin
 {
-    /// <summary>
-    /// Drives the slab-thickness-optimisation loop for One-Way, Two-Way and
-    /// Cantilever slabs.  Flat slabs are delegated to FlatSlabEngine.
-    ///
-    /// PATCH NOTES (v3):
-    ///  • One-way slab: now distinguishes between simply-supported (α = 1/8)
-    ///    and continuous (Cl. 22.5: α = 1/12 mid, 1/10 support) by inspecting
-    ///    the continuity flags on the two long edges.
-    ///  • Cantilever: the deflection check now uses Lx_eff (face to tip),
-    ///    α_deflection = 1/4, and the *root* (negative) moment — which is
-    ///    consistent with δ_tip = wL⁴/(8 EI).
-    ///  • Distribution steel: a minimum Ast,dist column is now always
-    ///    computed and printed even for OneWay slabs.
-    ///  • DesignStatus also bubbles up an "UNDER-DESIGN" flag when the bar
-    ///    selector reports REVISE DEPTH.
-    /// </summary>
+    // Preliminary uniform-gravity strip sizing only, not an ETABS force design.
     public class SlabDesignEngine
     {
         public static void DesignSlab(SlabData slab)
         {
-            // PATCH v3: skip panels with no extractable geometry.
-            if (slab.Lx <= 0 || slab.Ly <= 0 || slab.Type == SlabType.Unknown)
+            if (slab.ModelThickness > 0) slab.Thickness = slab.ModelThickness;
+            double original = slab.Thickness;
+            slab.ClearDesign();
+            if (!string.IsNullOrEmpty(slab.ReviewReason)) return;
+            double[] inputs = { slab.Lx, slab.Ly, original, slab.Fck, slab.Fy, slab.Cover,
+                slab.BarDiaMain, slab.BarDiaDist, slab.UnitWeight, slab.DeadLoad, slab.LiveLoad,
+                slab.SuperimposedDeadLoad, slab.SupportWidthX1, slab.SupportWidthX2,
+                slab.SupportWidthY1, slab.SupportWidthY2 };
+            if (Array.Exists(inputs, v => !double.IsFinite(v) || v < 0) ||
+                slab.Lx <= (slab.SupportWidthX1 + slab.SupportWidthX2) / 2 ||
+                slab.Ly <= (slab.SupportWidthY1 + slab.SupportWidthY2) / 2 ||
+                slab.Lx > slab.Ly || original <= 0 || slab.UnitWeight <= 0 || slab.Fck < 20 ||
+                slab.Fy is not (250 or 415 or 500 or 550) || slab.Cover < 20 ||
+                slab.BarDiaMain <= 0 || slab.BarDiaDist <= 0 ||
+                slab.Type is not (SlabType.OneWay or SlabType.TwoWay) ||
+                (slab.Type == SlabType.TwoWay && slab.BoundaryCase is < 1 or > 9))
             {
-                if (string.IsNullOrEmpty(slab.DesignStatus))
-                    slab.DesignStatus = "SKIPPED (geometry)";
+                slab.Notes = "Verify geometry, support case, materials and loads before sizing.";
                 return;
             }
 
-            if (slab.Type == SlabType.FlatSlab)
-            {
-                FlatSlabEngine.DesignFlatSlab(slab);
-                return;
-            }
-
-            // Pull user / model inputs from SlabData
-            double fck    = slab.Fck > 0 ? slab.Fck : 25;
-            double fy     = slab.Fy  > 0 ? slab.Fy  : 500;
+            double fck = slab.Fck;
+            double fy = slab.Fy;
             double cover  = slab.Cover;
             double dbMain = slab.BarDiaMain;
             double dbDist = slab.BarDiaDist;
 
-            bool isSafe = false;
-            int  iterations = 0;
             const int MAX_ITER = 20;
-
-            double limitA = 0;
-            double finalDeflection = 0;
-
-            while (!isSafe && iterations < MAX_ITER)
+            for (int trial = 0; trial < MAX_ITER; trial++)
             {
-                // ── Effective depth: cover + ½ bar (Y-layer sits above X-layer) ──
+                slab.Thickness = original + 10 * trial;
+                if (slab.Thickness < Math.Max(100, 8 * Math.Max(dbMain, dbDist))) continue;
                 double d  = slab.Thickness - cover - dbMain / 2.0;
                 double dy = slab.Thickness - cover - dbMain - dbDist / 2.0;
-                if (d <= 0 || dy <= 0)
-                {
-                    slab.Thickness += 10; iterations++; continue;
-                }
-
+                if (d <= 0 || dy <= 0) continue;
                 // ── Effective spans (IS 456 Cl. 22.2) ─────────────────────
                 double Lx_eff = EffectiveSpanCalculator.CalculateEffectiveSpan(
                     slab.Lx, slab.SupportWidthX1, slab.SupportWidthX2,
@@ -67,24 +49,31 @@ namespace AdvatechEtabsPlugin
 
                 double Ly_eff = EffectiveSpanCalculator.CalculateEffectiveSpan(
                     slab.Ly, slab.SupportWidthY1, slab.SupportWidthY2,
-                    slab.IsContinuousY1, slab.IsContinuousY2, d, slab.Type);
+                    slab.IsContinuousY1, slab.IsContinuousY2, dy, slab.Type);
+                // Equal centre spans and supports: keep the larger effective span for both axes.
+                if (slab.Lx == slab.Ly && slab.SupportWidthX1 == slab.SupportWidthY1 &&
+                    slab.SupportWidthX2 == slab.SupportWidthY2 &&
+                    !slab.IsContinuousX1 && !slab.IsContinuousX2 &&
+                    !slab.IsContinuousY1 && !slab.IsContinuousY2)
+                    Ly_eff = Math.Max(Ly_eff, Lx_eff);
+                if (slab.Type == SlabType.TwoWay && (Ly_eff < Lx_eff || Ly_eff > 2 * Lx_eff))
+                {
+                    slab.Thickness = original;
+                    slab.ClearDesign();
+                    slab.Notes = "Review effective span ratio and support directions.";
+                    return;
+                }
 
-                // ── Loads ──────────────────────────────────────────────────
-                double selfWeight   = (slab.Thickness / 1000.0) * 25.0;        // kN/m²
+                double selfWeight = slab.Thickness / 1000 * slab.UnitWeight;
                 double totalDL      = selfWeight + slab.DeadLoad + slab.SuperimposedDeadLoad;
                 double totalService = totalDL + slab.LiveLoad;
                 double wFactored    = 1.5 * totalService;                       // IS 875 Pt 5
 
                 double Lx_m  = Lx_eff / 1000.0;
-                double Ly_m  = Ly_eff / 1000.0;
 
                 // ── Bending moments per metre (kN·m/m) ────────────────────
                 double Mx_pos = 0, My_pos = 0, Mx_neg = 0, My_neg = 0;
                 double ax_pos_use = 0;    // coefficient used for deflection moment lookup
-                double L_defl_m   = Lx_m; // span used in deflection calc
-                double L_defl_eff = Lx_eff;
-                double Ast_for_defl = 0;
-                double d_for_defl   = d;
 
                 if (slab.Type == SlabType.TwoWay)
                 {
@@ -125,18 +114,6 @@ namespace AdvatechEtabsPlugin
                     Mx_neg = ax_neg * wFactored * Lx_m * Lx_m;
                     ax_pos_use = ax_pos;
                 }
-                else if (slab.Type == SlabType.Cantilever)
-                {
-                    // Root moment governs: Mu = w·L²/2  ⇒ α_root = 0.5
-                    double ax_root = 0.5;
-                    Mx_neg = ax_root * wFactored * Lx_m * Lx_m;
-                    Mx_pos = 0;
-                    // Deflection moment lookup uses the root moment because
-                    // δ_tip = (1/4) · M_root · L²/(EI) ≡ wL⁴/(8 EI).
-                    ax_pos_use = ax_root;
-                    Ast_for_defl = 0;   // overwritten below to the top-steel area
-                }
-
                 // ── Required steel & over-reinforcement check ─────────────
                 slab.Ast_x_bot = ReinforcementDesignEngine.CalculateAst(
                     Mx_pos, d,  slab.Thickness, fck, fy, out bool over1);
@@ -147,65 +124,39 @@ namespace AdvatechEtabsPlugin
                 slab.Ast_y_top = ReinforcementDesignEngine.CalculateAst(
                     My_neg, dy, slab.Thickness, fck, fy, out bool over4);
 
-                bool anyOver = over1 || over2 || over3 || over4;
-                slab.IsOverReinforced = anyOver;
+                if (over1 || over2 || over3 || over4) continue;
 
-                int[] preferredDia = { (int)dbMain, (int)dbDist, 12, 16 };
-                slab.Bars_x_bot = ReinforcementDesignEngine.SelectBars(slab.Ast_x_bot, d,  true,  preferredDia);
-                slab.Bars_y_bot = ReinforcementDesignEngine.SelectBars(slab.Ast_y_bot, dy, false, preferredDia);
-                slab.Bars_x_top = ReinforcementDesignEngine.SelectBars(slab.Ast_x_top, d,  true,  preferredDia);
-                slab.Bars_y_top = ReinforcementDesignEngine.SelectBars(slab.Ast_y_top, dy, false, preferredDia);
-
-                if (anyOver)
-                {
-                    // Section can't carry Mu as singly-reinforced → grow depth.
-                    slab.Thickness += 10.0;
-                    iterations++;
-                    continue;
-                }
-
-                // ── Service / permanent moments for deflection check ──────
-                // For cantilever the deflection-relevant Ast is the TOP steel.
-                Ast_for_defl = (slab.Type == SlabType.Cantilever)
-                    ? slab.Ast_x_top
-                    : slab.Ast_x_bot;
+                bool twoWay = slab.Type == SlabType.TwoWay;
+                var xb = ReinforcementDesignEngine.Detail(slab.Ast_x_bot, d, dbMain, true);
+                var xt = ReinforcementDesignEngine.Detail(slab.Ast_x_top, d, dbMain, true);
+                var yb = ReinforcementDesignEngine.Detail(slab.Ast_y_bot, dy, dbDist, twoWay);
+                var yt = ReinforcementDesignEngine.Detail(slab.Ast_y_top, dy, dbDist, twoWay);
+                if (xb.Area < slab.Ast_x_bot || xt.Area < slab.Ast_x_top ||
+                    yb.Area < slab.Ast_y_bot || yt.Area < slab.Ast_y_top) continue;
 
                 double M_service = ax_pos_use * totalService * Lx_m * Lx_m;
                 double M_perm    = ax_pos_use * totalDL      * Lx_m * Lx_m;
 
-                var deflResult = Is456DeflectionEngine.CheckThickness(
-                    slab, M_service, M_perm, Ast_for_defl, fck, fy, L_defl_eff);
+                var defl = Is456DeflectionEngine.CheckThickness(
+                    slab, M_service, M_perm, xb.Area, fck, fy, Lx_eff);
+                if (defl.Status != "SAFE") continue;
 
-                if (deflResult.Status == "SAFE")
-                {
-                    isSafe          = true;
-                    limitA          = deflResult.AllowableDeflection;
-                    finalDeflection = deflResult.CalculatedDeflection;
-
-                    slab.DesignStatus = "SAFE";
-                    slab.Notes =
-                        $"Type={slab.Type}, Case={slab.BoundaryCase}. " +
-                        $"Leff={Lx_eff:F0}mm, D={slab.Thickness:F0}mm. " +
-                        $"a_tot={finalDeflection:F1}mm ≤ lim={limitA:F1}mm. " +
-                        $"Mx+={Mx_pos:F2}, Mx-={Mx_neg:F2} kNm/m. " +
-                        $"wFact={wFactored:F2}kN/m². " +
-                        $"fck={fck:F0}, fy={fy:F0}.";
-                    break;
-                }
-                else
-                {
-                    slab.Thickness += 10.0;
-                    iterations++;
-                }
+                slab.Bars_x_bot = xb.Text;
+                slab.Bars_x_top = xt.Text;
+                slab.Bars_y_bot = yb.Text;
+                slab.Bars_y_top = yt.Text;
+                slab.DesignStatus = "CANDIDATE";
+                slab.Notes = $"Preliminary only. Case {slab.BoundaryCase}, Lx={Lx_eff:F0} mm, " +
+                    $"wu={wFactored:F3} kN/m², Mx=+{Mx_pos:F2}/-{Mx_neg:F2}, " +
+                    $"My=+{My_pos:F2}/-{My_neg:F2} kNm/m, deflection ratio={slab.DeflectionRatio:F2}. " +
+                    "Verify supports, forces, shear, serviceability and detailing separately.";
+                return;
             }
 
-            if (!isSafe)
-            {
-                slab.DesignStatus = "REVISE";
-                slab.Notes =
-                    $"Deflection FAIL after {MAX_ITER} iterations (max D tried = " +
-                    $"{slab.Thickness:F0} mm). Review span, loading, or material grade.";
-            }
+            slab.Thickness = original;
+            slab.ClearDesign();
+            slab.DesignStatus = "REVISE";
+            slab.Notes = $"No acceptable trial through {original + 10 * (MAX_ITER - 1):F1} mm. Original retained.";
         }
     }
 }
