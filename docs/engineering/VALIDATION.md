@@ -4,4 +4,6 @@
 
 ## Limits
 
-P0 HOLD: PushOptimizedThicknessSilent derives the ETABS property name only from rounded thickness but the local cache distinguishes materials. Two 200 mm panels with different grades may target one section. Review against a disposable model before writeback. No live model or code validation; wind fixtures are not an independent standard check.
+**Slab identity.** Both plugins failed the same overwrite fixture before the change. Both now pass SlabChecks.cs and all five existing wind comparisons; both root builds passed against ETABS 24. The smoke project links the production updater to a simulated case-insensitive CSI property table, not a live model. Seed two existing M40 sections at 180 and 190 mm. Four panels (200/M25, 200/M30, 200.4/M25, 200/M25) must create exactly three new definitions, preserve both originals and reuse the first assignment. Check changed cached definitions, list/write failures, retry, absent material, invalid thickness and unknown units. Independently, 304.8 mm = 30.48 cm = 0.3048 m = 12 in = 1 ft (absolute tolerance 1e-10 in display units).
+
+Interface invariant only; no load case, code edition or amendment involved. No live round trip, concurrency, rollback, analysis or design approval tested. Wind comparisons are not independent standard validation.

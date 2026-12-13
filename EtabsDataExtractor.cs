@@ -51,10 +51,8 @@ namespace AdvatechEtabsPlugin
             string uName = u.ToString();   // e.g. "kN_m_C", "kip_in_C", "kgf_mm_C"
 
             // ── Length component ──
-            if      (uName.Contains("_mm_")) { lenToM = 0.001;  thkToMm = 1.0;     }
-            else if (uName.Contains("_in_")) { lenToM = 0.0254; thkToMm = 25.4;    }
-            else if (uName.Contains("_ft_")) { lenToM = 0.3048; thkToMm = 304.8;   }
-            else                              { lenToM = 1.0;    thkToMm = 1000.0; } // metres
+            thkToMm = EtabsModelUpdater.MillimetresPerUnit(uName);
+            lenToM = thkToMm / 1000;
 
             // ── Force component ──
             if      (uName.StartsWith("kN_"))  forceToKN = 1.0;
@@ -62,7 +60,7 @@ namespace AdvatechEtabsPlugin
             else if (uName.StartsWith("kip_")) forceToKN = 4.4482216;
             else if (uName.StartsWith("lb_"))  forceToKN = 0.0044482;
             else if (uName.StartsWith("kgf_")) forceToKN = 0.00980665;
-            else if (uName.StartsWith("tonf_"))forceToKN = 9.80665;
+            else if (uName.StartsWith("Ton_") || uName.StartsWith("tonf_")) forceToKN = 9.80665;
             else                                forceToKN = 1.0; // assume kN
         }
 

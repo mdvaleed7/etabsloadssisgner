@@ -16,28 +16,27 @@ namespace AdvatechEtabsPlugin
     ///  • PushOptimizedThickness still exists for the single-slab button.
     ///  • RefreshView() is called once at the end of any batch so the model
     ///    redraws with the new thicknesses.
-    ///  • Properties are de-duplicated: if SLAB_{D}mm already exists for the
-    ///    same material we skip the redundant SetSlab call.
+    ///  • Only reuse verified sections created by this updater in this batch.
     /// </summary>
     public class EtabsModelUpdater
     {
         private readonly cSapModel _sapModel;
-        private readonly HashSet<string> _propertiesCreated = new HashSet<string>();
+        private readonly Dictionary<(string Material, double Mm), string> _created = new();
 
         public EtabsModelUpdater(cSapModel sapModel)
         {
             _sapModel = sapModel;
         }
 
-        private double MmToModelUnits()
+        internal static double MillimetresPerUnit(string units) => units.Split('_') switch
         {
-            eUnits u = _sapModel.GetPresentUnits();
-            string uName = u.ToString();
-            if (uName.Contains("_mm_")) return 1.0;
-            if (uName.Contains("_in_")) return 1.0 / 25.4;
-            if (uName.Contains("_ft_")) return 1.0 / 304.8;
-            return 1.0 / 1000.0;                 // → metres
-        }
+            [_, "mm", _] => 1,
+            [_, "cm", _] => 10,
+            [_, "m", _] => 1000,
+            [_, "in", _] => 25.4,
+            [_, "ft", _] => 304.8,
+            _ => throw new ArgumentException($"Unsupported ETABS units: {units}")
+        };
 
         /// <summary>Single-slab push with popup feedback.</summary>
         public void PushOptimizedThickness(SlabData slab)
@@ -58,39 +57,49 @@ namespace AdvatechEtabsPlugin
         {
             try
             {
-                string newPropName = $"SLAB_{(int)Math.Round(slab.Thickness)}mm";
-                double thicknessModelUnits = slab.Thickness * MmToModelUnits();
+                if (string.IsNullOrWhiteSpace(slab.Name) || !double.IsFinite(slab.Thickness) || slab.Thickness <= 0)
+                    return (false, "A panel name and a positive finite thickness are required.");
 
-                // PATCH (fix #6): never fall back to a hard-coded "M25"
-                // literal.  Strategy, in order:
-                //   1. Use the material already assigned to the slab section
-                //      (round-trips the actual ETABS material name).
-                //   2. Otherwise derive the IS grade name from the slab's fck
-                //      (e.g. fck = 30  ->  "M30").
-                //   3. If even that fails, fall back to the first concrete
-                //      material defined in the model.
-                string matProp = ResolveConcreteMaterial(slab);
+                string matProp = slab.MaterialName;
+                eMatType type = default;
+                int sym = 0;
+                if (string.IsNullOrWhiteSpace(matProp) ||
+                    _sapModel.PropMaterial.GetTypeOAPI(matProp, ref type, ref sym) != 0 || type != eMatType.Concrete)
+                    return (false, $"Cannot verify the concrete material for '{slab.Name}'.");
 
-                // De-duplicate SetSlab calls inside one batch
-                string cacheKey = $"{newPropName}|{matProp}";
-                if (!_propertiesCreated.Contains(cacheKey))
+                double thickness = slab.Thickness / MillimetresPerUnit(_sapModel.GetPresentUnits().ToString());
+                var key = (matProp, slab.Thickness);
+                if (!_created.TryGetValue(key, out var newPropName))
                 {
-                    int retSet = _sapModel.PropArea.SetSlab(
-                        newPropName, eSlabType.Slab, eShellType.ShellThin,
-                        matProp, thicknessModelUnits);
+                    // SetSlab modifies an existing name. Reserve fresh names across ALL area types.
+                    int count = 0;
+                    string[] names = Array.Empty<string>();
+                    if (_sapModel.PropArea.GetNameList(ref count, ref names) != 0 ||
+                        names == null || names.Length != count || Array.Exists(names, string.IsNullOrWhiteSpace))
+                        return (false, "Cannot verify existing area property names.");
 
-                    if (retSet != 0)
-                        return (false, $"SetSlab() failed for '{newPropName}' (ret={retSet}). " +
-                                       $"Check material '{matProp}' and units.");
+                    var taken = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+                    taken.UnionWith(_created.Values);
+                    string stem = FormattableString.Invariant($"SLAB_{slab.Thickness:R}mm");
+                    newPropName = stem;
+                    for (int suffix = 1; taken.Contains(newPropName); suffix++)
+                        newPropName = $"{stem}_{suffix}";
 
-                    _propertiesCreated.Add(cacheKey);
+                    int ret = _sapModel.PropArea.SetSlab(newPropName, eSlabType.Slab,
+                        eShellType.ShellThin, matProp, thickness);
+                    if (ret != 0)
+                        return (false, $"SetSlab failed for '{newPropName}' (ret={ret}).");
                 }
+
+                if (!Matches(newPropName, matProp, thickness))
+                    return (false, $"Section '{newPropName}' could not be verified. Panel not assigned.");
+                _created[key] = newPropName;
 
                 int retAssign = _sapModel.AreaObj.SetProperty(slab.Name, newPropName);
                 if (retAssign != 0)
                     return (false, $"SetProperty() failed for slab '{slab.Name}' (ret={retAssign}).");
 
-                return (true, $"Slab '{slab.Name}' → {slab.Thickness:F0} mm " +
+                return (true, $"Slab '{slab.Name}' → {slab.Thickness:R} mm " +
                               $"(property '{newPropName}', material '{matProp}').");
             }
             catch (Exception ex)
@@ -106,68 +115,18 @@ namespace AdvatechEtabsPlugin
             catch { /* non-critical */ }
         }
 
-        // ── PATCH (fix #6): replace the hard-coded "M25" fallback. ────────
-        // Cache so we only query the materials list once per session.
-        private string? _cachedFirstConcrete;
-
-        private string ResolveConcreteMaterial(SlabData slab)
+        private bool Matches(string name, string expectedMaterial, double expectedThickness)
         {
-            // 1) Prefer the exact material already assigned to the slab.
-            if (!string.IsNullOrWhiteSpace(slab.MaterialName))
-                return slab.MaterialName;
-
-            // 2) Derive an IS-grade name from fck (M25, M30, M35, …).
-            int fck = (int)Math.Round(slab.Fck);
-            if (fck > 0)
-            {
-                string derived = $"M{fck}";
-                if (MaterialExists(derived)) return derived;
-            }
-
-            // 3) Fall back to the first concrete material defined in the model.
-            string? firstConcrete = GetFirstConcreteMaterial();
-            if (!string.IsNullOrEmpty(firstConcrete)) return firstConcrete;
-
-            // 4) Last resort — still derive from fck so the user gets a
-            //    sensible name they can create in ETABS if needed.
-            return fck > 0 ? $"M{fck}" : "M25";
-        }
-
-        private bool MaterialExists(string matName)
-        {
-            try
-            {
-                eMatType mt = eMatType.Concrete;
-                int sym = 0;
-                return _sapModel.PropMaterial.GetTypeOAPI(matName, ref mt, ref sym) == 0;
-            }
-            catch { return false; }
-        }
-
-        private string? GetFirstConcreteMaterial()
-        {
-            if (_cachedFirstConcrete != null) return _cachedFirstConcrete;
-            try
-            {
-                int n = 0;
-                string[] names = null;
-                if (_sapModel.PropMaterial.GetNameList(ref n, ref names) != 0 || names == null)
-                    return null;
-
-                foreach (var m in names)
-                {
-                    eMatType mt = eMatType.Concrete;
-                    int sym = 0;
-                    if (_sapModel.PropMaterial.GetTypeOAPI(m, ref mt, ref sym) == 0
-                        && mt == eMatType.Concrete)
-                    {
-                        _cachedFirstConcrete = m;
-                        return m;
-                    }
-                }
-            }
-            catch { /* non-critical */ }
-            return null;
+            eSlabType slab = default;
+            eShellType shell = default;
+            string material = "", notes = "", guid = "";
+            double thickness = 0;
+            int color = 0;
+            return _sapModel.PropArea.GetSlab(name, ref slab, ref shell, ref material,
+                       ref thickness, ref color, ref notes, ref guid) == 0 &&
+                   slab == eSlabType.Slab && shell == eShellType.ShellThin &&
+                   material == expectedMaterial && thickness > 0 &&
+                   Math.Abs(thickness - expectedThickness) <= 1e-10 * expectedThickness;
         }
     }
 }

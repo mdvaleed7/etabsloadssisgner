@@ -1,5 +1,7 @@
 using EtabsWindAutomation;
 
+ETABSv1.SlabChecks.Run();
+
 var settings = new WindSettings
 {
     BasicWindSpeedMps = 50.0,

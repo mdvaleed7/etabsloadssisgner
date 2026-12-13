@@ -2,11 +2,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\EtabsModelUpdater.cs" Link="EtabsModelUpdater.cs" />
+    <Compile Include="..\..\SlabData.cs" Link="SlabData.cs" />
     <!-- Exercise the production calculator without loading the ETABS host. -->
     <Compile Include="..\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
     <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
