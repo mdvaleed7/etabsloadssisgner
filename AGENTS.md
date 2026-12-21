@@ -3,7 +3,7 @@
 Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_DECISIONS.md`](docs/engineering/ENGINEERING_DECISIONS.md), [`VALIDATION.md`](docs/engineering/VALIDATION.md), [`VERIFICATION_MATRIX.md`](docs/engineering/VERIFICATION_MATRIX.md), and [`ROADMAP.md`](docs/engineering/ROADMAP.md) before editing.
 
 ## 1. Repository Role & Overlap Boundary
-- **Role:** C# / .NET 8 (`net8.0-windows`) WinForms ETABS plugin focused on gravity/wall/live-load assignment, IS 1893:2016 equivalent-static & response-spectrum scaling, IS 875:2015 wind loading, IS 456:2000 slab/flat-slab design, and pre-flight ETABS model validation.
+- **Role:** C# / .NET 8 (`net8.0-windows`) **WPF-UI 4.3.0** (`lepoco/wpfui` Windows 11 Fluent Design) CSI ETABS plugin (`FluentMainWindow.xaml` + window-scoped `FluentThemeHelper`) focused on gravity/wall/live-load assignment, IS 1893:2016 equivalent-static & response-spectrum scaling, IS 875:2015 wind loading, IS 456:2000 slab/flat-slab design, and pre-flight ETABS model validation.
 - **Unique Modules (Not Yet Consolidated into `etabs-plugin`):** `DeadLoadAssistant.cs`, `WallLoadGenerator.cs`, `Is875LiveLoad.cs`, `TimePeriodCalculator.cs`, `SeismicData.cs`, `EquivalentStaticSeismicBuilder.cs`, `ResponseSpectrumScaler.cs`, `SelectionLoadService.cs`, `LoadPatternManager.cs`, `ModelValidator.cs`, `EtabsModelGuard.cs`, `EtabsApi.cs` (version-tolerant reflective adapter).
 - **Duplicated Core:** 44 files are shared with `etabs-plugin` (9 byte-identical wind files + 13 functionally identical slab/gravity files). Track convergence in `docs/engineering/ROADMAP.md` — avoid introducing divergent fixes to duplicated slab/wind files without syncing `etabs-plugin`.
 
@@ -32,4 +32,4 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
 - Never auto-deploy `AdvatechEtabsPlugin.dll` and never commit CSI DLLs or `.edb` models.
 
 ## 5. Git & Change Management
-- Default branch: `codex/engineering-baseline`. Work on dedicated feature branches, maintain 0 compiler warnings, and update `docs/engineering/VALIDATION.md` & `VERIFICATION_MATRIX.md` with actual executed evidence.
+- Default branch: `main`. Work on dedicated feature branches, maintain 0 compiler warnings, and update `docs/engineering/VALIDATION.md` & `VERIFICATION_MATRIX.md` with actual executed evidence.

@@ -1,18 +1,18 @@
 using ETABSv1;
 using System;
-using System.Windows.Forms;
+using System.Windows;
 
 namespace AdvatechEtabsPlugin
 {
     public class cPlugin : cPluginContract
     {
-        private static string _version = "2.0";
+        private static string _version = "2.1";
         private int errorCode = 0;
 
         public int Info(ref string Text)
         {
             Text =
-                "Advatech ETABS Automation Plugin  v" + _version + Environment.NewLine +
+                "Advatech ETABS Automation Plugin  v" + _version + " (WPF-UI 4.3.0 Fluent Design)" + Environment.NewLine +
                 "Developed by: Advatech Structural Engineers" + Environment.NewLine +
                 Environment.NewLine +
                 "Building Configuration" + Environment.NewLine +
@@ -34,16 +34,16 @@ namespace AdvatechEtabsPlugin
 
         public void Main(ref cSapModel sapModel, ref cPluginCallback pluginCallback)
         {
-            var aForm = new Form1();
             try
             {
-                aForm.SetSapModel(ref sapModel, ref pluginCallback);
-                aForm.Show();
+                var window = new FluentMainWindow();
+                window.SetSapModel(ref sapModel, ref pluginCallback);
+                window.Show();
             }
             catch (Exception ex)
             {
                 errorCode = 1;
-                MessageBox.Show("Plugin startup error:\n" + ex.Message);
+                MessageBox.Show("Plugin startup error:\n" + ex.Message, "Advatech ETABS Plugin", MessageBoxButton.OK, MessageBoxImage.Error);
                 try { pluginCallback.Finish(errorCode); } catch { }
             }
         }

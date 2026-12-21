@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Windows;
 using ETABSv1;
-using System.Windows.Forms;
 
 namespace AdvatechEtabsPlugin
 {
@@ -44,8 +44,8 @@ namespace AdvatechEtabsPlugin
             var (ok, msg) = PushOptimizedThicknessSilent(slab);
             MessageBox.Show(msg,
                 ok ? "Success" : "Error",
-                MessageBoxButtons.OK,
-                ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
+                MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Error);
 
             if (ok) TryRefreshView();
         }

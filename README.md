@@ -33,7 +33,7 @@ If the DLL is not there, place a copy at:
 References\ETABSv1.dll
 ```
 
-The project targets `net8.0-windows`, WinForms, and x64.
+The project targets `net8.0-windows`, **WPF-UI 4.3.0** (`lepoco/wpfui` Windows 11 Fluent Design with window-scoped `ThemesDictionary` + `ControlsDictionary` and Light/Dark themes), and x64.
 
 ## ETABS Loading
 
