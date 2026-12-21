@@ -1,0 +1,20 @@
+name: ETABS Load & Slab Automation Smoke Tests CI
+
+on:
+  push:
+    branches: ["main", "codex/*", "audit/*"]
+  pull_request:
+
+jobs:
+  smoke-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build and run COM-independent engineering smoke suite
+        run: dotnet run --project src/EtabsWindAutomation.SmokeTests/EtabsWindAutomation.SmokeTests.csproj -c Release
