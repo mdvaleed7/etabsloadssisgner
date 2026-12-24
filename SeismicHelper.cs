@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// IS 1893 (Part 1):2016 seismic design parameter helper.

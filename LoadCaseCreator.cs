@@ -1,6 +1,6 @@
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin;
+namespace OptiStruct.LoadsDesigner;
 
 public class LoadCaseCreator(cSapModel model)
 {
@@ -22,6 +22,7 @@ public class LoadCaseCreator(cSapModel model)
 
     public string CreateAllCases(BuildingConfig cfg)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("CreateAllCases");
         if (model.GetModelIsLocked()) throw new InvalidOperationException("Unlock manually before editing cases.");
         VerifySpectrum(cfg);
         var units = model.GetPresentUnits();

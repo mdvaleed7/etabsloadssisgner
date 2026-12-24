@@ -7,8 +7,8 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>AdvatechEtabsPlugin</RootNamespace>
-    <AssemblyName>AdvatechEtabsPlugin</AssemblyName>
+    <RootNamespace>OptiStruct.LoadsDesigner</RootNamespace>
+    <AssemblyName>OptiStruct.LoadsDesigner</AssemblyName><Product>OptiStruct Loads Designer</Product><Description>OptiStruct load and slab screening plugin for ETABS</Description>
 
     <!-- PATCH: ETABS 22 is 64-bit only. Building AnyCPU and dropping the DLL
          into ETABS' Plugins folder works, but pinning x64 prevents the wrong
@@ -22,7 +22,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
     <Using Include="System.IO" />
   </ItemGroup>
 
@@ -59,4 +58,6 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup><Compile Remove="src\PluginFileInstaller\**\*.cs" /></ItemGroup>
+  <ItemGroup><Compile Remove="src\GravityPilotChecks\**\*.cs" /></ItemGroup>
 </Project>

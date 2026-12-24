@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// Creates the IS 875 gravity + IS 875 Part 3 wind load patterns in the model.
@@ -35,6 +35,7 @@ namespace AdvatechEtabsPlugin
         /// </summary>
         public string CreateAllPatterns(BuildingConfig cfg)
         {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("CreateAllPatterns");
             var log = new System.Text.StringBuilder();
             log.AppendLine("=== Creating Load Patterns ===");
 

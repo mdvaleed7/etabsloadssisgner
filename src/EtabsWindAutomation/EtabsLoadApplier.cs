@@ -16,6 +16,7 @@ public sealed class EtabsLoadApplier
 
     public void EnsureWindPatternsAndCases(WindSettings settings)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("EnsureWindPatternsAndCases");
         var names = WindPatternNames(settings.LoadNaming).ToArray();
         if (names.Any(string.IsNullOrWhiteSpace) ||
             names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
@@ -30,6 +31,7 @@ public sealed class EtabsLoadApplier
 
     public void ApplyWindStoryForces(WindSettings settings, WindCalculationResult result)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("ApplyWindStoryForces");
         if (_sapModel.GetPresentUnits() != eUnits.kN_m_C)
             throw new InvalidOperationException("ApplyWindStoryForces requires ETABS present units to be kN_m_C to prevent unit scaling errors.");
         ApplyDirection(result.X.Stories, settings.LoadNaming.WindXPlus, globalXSign: 1.0, globalYSign: 0.0, settings);
@@ -45,6 +47,7 @@ public sealed class EtabsLoadApplier
 
     public void ApplyConfiguredBeamAndSlabLoads(WindSettings settings)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("ApplyConfiguredBeamAndSlabLoads");
         foreach (var rule in settings.BeamDistributedLoadRules.Where(r => !string.IsNullOrWhiteSpace(r.GroupName)))
         {
             EnsureLoadPattern(rule.LoadPattern, eLoadPatternType.Other);
@@ -81,6 +84,7 @@ public sealed class EtabsLoadApplier
 
     public void ApplyConfiguredModifiers(WindSettings settings)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("ApplyConfiguredModifiers");
         foreach (var rule in settings.FrameModifierRules.Where(r => !string.IsNullOrWhiteSpace(r.Target)))
         {
             var values = rule.Values.ToArray();
@@ -102,6 +106,7 @@ public sealed class EtabsLoadApplier
 
     public void CreateConfiguredCombinations(WindSettings settings)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("Create configured combinations");
         int existingCount = 0;
         string[] existingNames = Array.Empty<string>();
         _sapModel.RespCombo.GetNameList(ref existingCount, ref existingNames);
@@ -253,4 +258,3 @@ public sealed class EtabsLoadApplier
                 : eItemType.Group;
     }
 }
-

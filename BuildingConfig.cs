@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     // ── Seismic Zone (IS 1893:2016 Table 3) ───────────────────────────────────
     public enum SeismicZone { II, III, IV, V }

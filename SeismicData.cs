@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     // ───────────────────────────────────────────────────────────────────────
     //  Seismic load definition data model (IS 1893 (Part 1):2016)

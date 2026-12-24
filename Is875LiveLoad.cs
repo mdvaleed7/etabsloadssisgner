@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>One occupancy category and its IS 875 (Part 2):1987 imposed load.</summary>
     public class OccupancyLoad

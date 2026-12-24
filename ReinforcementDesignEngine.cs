@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// IS 456:2000 singly-reinforced flexural design + bar selection.

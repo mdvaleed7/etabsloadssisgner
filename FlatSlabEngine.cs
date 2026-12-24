@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// Direct Design Method for flat slabs (IS 456:2000 Cl. 31) in BOTH orthogonal

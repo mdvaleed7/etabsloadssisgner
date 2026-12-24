@@ -7,19 +7,17 @@ using System.Windows;
 using System.Windows.Controls;
 using ETABSv1;
 using EtabsWindAutomation;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxImage = System.Windows.MessageBoxImage;
 using MessageBoxResult = System.Windows.MessageBoxResult;
 
-namespace AdvatechEtabsPlugin;
+namespace OptiStruct.LoadsDesigner;
 
-public partial class FluentMainWindow : FluentWindow
+public partial class FluentMainWindow : Window
 {
     private cSapModel? _sapModel;
-    private cPluginCallback? _pluginCallback;
+    private PluginCompletion? _hostCompletion;
 
     private LoadPatternCreator? _patCreator;
     private LoadCaseCreator? _caseCreator;
@@ -37,15 +35,19 @@ public partial class FluentMainWindow : FluentWindow
         UpdateSeismicSummary();
         Closed += (_, _) =>
         {
-            try { _pluginCallback?.Finish(0); }
+            try { _hostCompletion?.Complete(0); }
             catch { }
         };
     }
 
+    internal void SetHostCompletion(PluginCompletion completion) => _hostCompletion = completion;
+
     public void SetSapModel(ref cSapModel sapModel, ref cPluginCallback callback)
     {
         _sapModel = sapModel;
-        _pluginCallback = callback;
+        ResetGravityPilot("Model attachment updated. Build a new QA preview.");
+        var callbackCopy = callback;
+        if (callbackCopy != null) _hostCompletion = new PluginCompletion(code => callbackCopy.Finish(code));
 
         _patCreator = new LoadPatternCreator(_sapModel);
         _caseCreator = new LoadCaseCreator(_sapModel);
@@ -57,13 +59,98 @@ public partial class FluentMainWindow : FluentWindow
         Log($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
     }
 
+    private UniformGravityPilot.Preview? _gravityPilotPreview;
+    private bool _gravityPilotBusy;
+
+    private UniformGravityPilot.Inputs ReadGravityPilotInputs() =>
+        UniformGravityPilot.Parse(GravityPilotPath.Text,GravityPilotPattern.Text,GravityPilotTargets.Text);
+
+    private void ResetGravityPilot(string message)
+    {
+        _gravityPilotPreview=null;
+        if(BtnGravityPilotAppend is not null)BtnGravityPilotAppend.IsEnabled=false;
+        if(GravityPilotConfirm is not null)GravityPilotConfirm.Clear();
+        if(GravityPilotStatus is not null)GravityPilotStatus.Text=message;
+    }
+
+    private void GravityPilotInputsChanged(object sender, TextChangedEventArgs e)
+    {
+        if(_initializing||_gravityPilotBusy)return;
+        ResetGravityPilot("Inputs changed. Request a fresh preview; no write was attempted.");
+        GravityPilotReport.Text="No current preview.";
+    }
+
+    private void GravityPilotConfirmChanged(object sender, TextChangedEventArgs e)
+    {
+        if(BtnGravityPilotAppend is not null)
+            BtnGravityPilotAppend.IsEnabled=!_gravityPilotBusy&&_gravityPilotPreview is not null&&
+                string.Equals(GravityPilotConfirm.Text,_gravityPilotPreview.Confirmation,StringComparison.Ordinal);
+    }
+
+    private void GravityPilotReview_Click(object sender,RoutedEventArgs e)
+    {
+        if(_gravityPilotBusy)return;
+        ResetGravityPilot("Reading exact sandbox target and existing assignments.");
+        GravityPilotReport.Text="No current preview.";
+        try
+        {
+            var model=_sapModel??throw new InvalidOperationException("Open the saved disposable model in ETABS, then open this plugin from Tools.");
+            var request=ReadGravityPilotInputs();
+            var port=new EtabsUniformGravityPort(model,request.Path,request.Pattern);
+            _gravityPilotPreview=UniformGravityPilot.Build(request,port);
+            GravityPilotReport.Text=_gravityPilotPreview.Display;
+            GravityPilotStatus.Text="Preview ready. Existing loads remain unchanged. Type the confirmation to enable Append.";
+        }
+        catch(Exception ex){GravityPilotStatus.Text="No changes attempted. "+ex.Message;}
+    }
+
+    private void GravityPilotAppend_Click(object sender,RoutedEventArgs e)
+    {
+        if(_gravityPilotBusy||_gravityPilotPreview is not { } preview)return;
+        string typed=GravityPilotConfirm.Text;
+        if(!string.Equals(typed,preview.Confirmation,StringComparison.Ordinal))return;
+        _gravityPilotBusy=true;
+        BtnGravityPilotAppend.IsEnabled=false;
+        BtnGravityPilotReview.IsEnabled=false;
+        try
+        {
+            var model=_sapModel??throw new InvalidOperationException("No attached model.");
+            var input=ReadGravityPilotInputs();
+            if(MessageBox.Show(this,"Append only the two reviewed test loads to:\n"+preview.Target.FullPath+
+                "\n\nExisting assignments remain untouched. Nothing will be saved or analyzed.",
+                "Confirm disposable QA model write",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)
+            {
+                ResetGravityPilot("Cancelled. No changes attempted.");
+                return;
+            }
+            // Exact single-area DeleteLoadUniform/readback was qualified on the isolated ETABS24 fixture.
+            // The typed port can only delete an exact row that this one-shot transaction tried adding.
+            var port=new EtabsUniformGravityPort(model,input.Path,input.Pattern,allowIsolatedRollbackProbe:true);
+            ResetGravityPilot("Rechecking original rows and applying the confirmed QA append.");
+            var result=UniformGravityPilot.Confirm(preview,input,typed,port);
+            GravityPilotReport.Text=preview.Display+"\nRESULT: "+result.Message;
+            GravityPilotStatus.Text=result.VerifiedApplied
+                ? "Verified from ETABS readback. Model not saved. Review the two new QA assignments."
+                : result.Message;
+        }
+        catch(Exception ex)
+        {
+            ResetGravityPilot("No verified success. Review the disposable model before retrying. "+ex.Message);
+        }
+        finally
+        {
+            _gravityPilotBusy=false;
+            BtnGravityPilotReview.IsEnabled=true;
+        }
+    }
+
+
     private void RefreshModelStatus()
     {
         if (_sapModel == null)
         {
-            ModelStatusBanner.Severity = InfoBarSeverity.Warning;
-            ModelStatusBanner.Title = "Not Connected";
-            ModelStatusBanner.Message = "ETABS model handle is not attached.";
+            ModelStatusBannerTitle.Text = "Not Connected";
+            ModelStatusBannerMessage.Text = "ETABS model handle is not attached.";
             return;
         }
 
@@ -73,18 +160,15 @@ public partial class FluentMainWindow : FluentWindow
             if (string.IsNullOrWhiteSpace(file)) file = "(Unsaved Model)";
             string units = _sapModel.GetPresentUnits().ToString();
             bool locked = _sapModel.GetModelIsLocked();
-
-            ModelStatusBanner.Severity = locked ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
-            ModelStatusBanner.Title = locked ? "Connected (Model Locked)" : "Connected to ETABS";
-            ModelStatusBanner.Message = locked
+            ModelStatusBannerTitle.Text = locked ? "Connected (Model Locked)" : "Connected to ETABS";
+            ModelStatusBannerMessage.Text = locked
                 ? $"{file}  •  Units: {units}  •  Model is locked: review results and unlock manually in ETABS before modifying."
                 : $"{file}  •  Units: {units}  •  Unlocked & ready for verified model operations.";
         }
         catch (Exception ex)
         {
-            ModelStatusBanner.Severity = InfoBarSeverity.Warning;
-            ModelStatusBanner.Title = "Connected (Metadata Partial)";
-            ModelStatusBanner.Message = ex.Message;
+            ModelStatusBannerTitle.Text = "Connected (Metadata Partial)";
+            ModelStatusBannerMessage.Text = ex.Message;
         }
     }
 
@@ -147,7 +231,7 @@ public partial class FluentMainWindow : FluentWindow
         if (checkLock && _sapModel != null && _sapModel.GetModelIsLocked())
             throw new InvalidOperationException("Review results and unlock the model manually.");
 
-        static double Read(Wpf.Ui.Controls.TextBox field, string label)
+        static double Read(System.Windows.Controls.TextBox field, string label)
         {
             if (!double.TryParse(field.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double value) &&
                 !double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
@@ -228,34 +312,34 @@ public partial class FluentMainWindow : FluentWindow
 
     private void RunGuarded(string title, Action<BuildingConfig> work)
     {
-        if (_sapModel == null)
-        {
-            LogError("Not connected to ETABS.");
-            return;
-        }
-
-        MainTabs.SelectedItem = TabLoads;
-        SetBusy(true);
-        try
-        {
-            var cfg = BuildConfig(checkLock: true);
-            work(cfg);
-            RefreshModelStatus();
-        }
-        catch (Exception ex)
-        {
-            LogError($"{title} failed: {ex.Message}");
-        }
-        finally
-        {
-            SetBusy(false);
-        }
+        LogError(title + ": " + ModelWriteQualification.Notice);
     }
 
     private void SetBusy(bool busy)
     {
         Cursor = busy ? System.Windows.Input.Cursors.Wait : null;
-        StepsPanel.IsEnabled = !busy;
+        StepsPanel.IsEnabled = false; StepsPanel.ToolTip = ModelWriteQualification.Notice;
+    }
+
+    private void SaveIssuedSeismicTemplate_Click(object sender,RoutedEventArgs e)
+    {
+        var d=new Microsoft.Win32.SaveFileDialog{Filter="JSON|*.json",FileName="IS1893_2025_review.template.json",OverwritePrompt=true};
+        if(d.ShowDialog(this)!=true)return;
+        try{
+            var template=new ReviewedIssuedSeismicInput("","","IS1893-2025","",ReviewedBuildingCategory.Unknown,"",ReviewedSeismicDirectionRule.Unknown,ReviewedVerticalDemand.Unknown,"",null,null,null,null,"",null,null,"","","","",[],[],[],[],[]);
+            System.IO.File.WriteAllText(d.FileName,System.Text.Json.JsonSerializer.Serialize(template,IssuedSeismicEvidenceJson.CreateOptions()));
+            IssuedSeismicResult.Text="Empty evidence template saved. Nothing has been assigned.";
+        }catch(Exception ex){IssuedSeismicResult.Text="NOT CHECKED - "+ex.Message;}
+    }
+    private void ReviewIssuedSeismicEvidence_Click(object sender,RoutedEventArgs e)
+    {
+        IssuedSeismicResult.Text="NOT CHECKED - no evidence reviewed.";
+        var d=new Microsoft.Win32.OpenFileDialog{Filter="JSON|*.json",Multiselect=false};if(d.ShowDialog(this)!=true)return;
+        try{
+            if(new System.IO.FileInfo(d.FileName).Length>8*1024*1024)throw new InvalidDataException("Evidence file too large.");
+            var evidence=IssuedSeismicEvidenceJson.Read(System.IO.File.ReadAllText(d.FileName));
+            IssuedSeismicResult.Text=System.Text.Json.JsonSerializer.Serialize(IssuedSeismicPlanner.Review(evidence),IssuedSeismicEvidenceJson.CreateOptions());
+        }catch(Exception ex){IssuedSeismicResult.Text="NOT CHECKED - "+ex.Message;}
     }
 
     private void BtnStep1_Click(object sender, RoutedEventArgs e) =>
@@ -360,14 +444,16 @@ public partial class FluentMainWindow : FluentWindow
     {
         if (_sapModel == null)
         {
-            MessageBox.Show("ETABS model is not attached.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("ETABS model is not attached.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (!double.TryParse(TxtSlabCover.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double cover) ||
-            cover < 20 || cover > 75)
+            !SlabScreeningInputs.TryParse((CmbSlabFy.SelectedItem as ComboBoxItem)?.Content?.ToString(),
+                (CmbSlabBarMain.SelectedItem as ComboBoxItem)?.Content?.ToString(),
+                (CmbSlabBarDist.SelectedItem as ComboBoxItem)?.Content?.ToString(), cover, out double fy, out int main, out int distribution))
         {
-            MessageBox.Show("Clear cover must be between 20 mm and 75 mm.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("Choose steel grade and both bar diameters; enter finite clear cover between 20 mm and 75 mm.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -380,10 +466,10 @@ public partial class FluentMainWindow : FluentWindow
 
             var extractor = new EtabsDataExtractor(_sapModel)
             {
-                UserFy = ParseFy((CmbSlabFy.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Fe500 (500)"),
+                UserFy = fy,
                 UserCover = cover,
-                UserBarDiaMain = ParseSelectedInt(CmbSlabBarMain, 10),
-                UserBarDiaDist = ParseSelectedInt(CmbSlabBarDist, 8),
+                UserBarDiaMain = main,
+                UserBarDiaDist = distribution,
             };
 
             _currentSlabs.AddRange(extractor.ExtractSlabs());
@@ -398,11 +484,11 @@ public partial class FluentMainWindow : FluentWindow
             GridSlabs.ItemsSource = rows;
             if (rows.Count > 0) GridSlabs.SelectedIndex = 0;
 
-            BtnPushAllSlabs.IsEnabled = _currentSlabs.Exists(s => s.CanPush);
+            BtnPushAllSlabs.IsEnabled = false;
 
             if (_currentSlabs.Count == 0)
             {
-                MessageBox.Show("No slabs found in the ETABS model.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("No slabs found in the ETABS model.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else
             {
@@ -412,7 +498,7 @@ public partial class FluentMainWindow : FluentWindow
         catch (Exception ex)
         {
             LogError("Slab design failed: " + ex.Message);
-            MessageBox.Show("Slab design failed:" + Environment.NewLine + ex.Message, "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show("Slab design failed:" + Environment.NewLine + ex.Message, "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -432,7 +518,7 @@ public partial class FluentMainWindow : FluentWindow
         LblSlabTopSteel.Text = $"Top steel: X {slab.Bars_x_top}; Y {slab.Bars_y_top}";
         LblSlabBottomSteel.Text = $"Bottom steel: X {slab.Bars_x_bot}; Y {slab.Bars_y_bot}";
         LblSlabNotes.Text = "Notes: " + slab.Notes;
-        BtnPushSelectedSlab.IsEnabled = slab.CanPush;
+        BtnPushSelectedSlab.IsEnabled = false;
     }
 
     private void ClearSlabDetails()
@@ -452,12 +538,12 @@ public partial class FluentMainWindow : FluentWindow
     {
         if (_sapModel == null)
         {
-            MessageBox.Show("ETABS model is not attached.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("ETABS model is not attached.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (GridSlabs.SelectedItem is not SlabGridRow row)
         {
-            MessageBox.Show("Select a slab first.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Select a slab first.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var slab = row.Slab;
@@ -470,7 +556,7 @@ public partial class FluentMainWindow : FluentWindow
     {
         if (_sapModel == null)
         {
-            MessageBox.Show("ETABS model is not attached.", "Slab Designer", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("ETABS model is not attached.", "OptiStruct Loads Designer - Slab Screening", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -517,7 +603,7 @@ public partial class FluentMainWindow : FluentWindow
         if (selectedSlab != null)
             GridSlabs.SelectedItem = rows.Find(r => ReferenceEquals(r.Slab, selectedSlab));
 
-        BtnPushAllSlabs.IsEnabled = _currentSlabs.Exists(s => s.CanPush);
+        BtnPushAllSlabs.IsEnabled = false;
     }
 
     private static bool ConfirmGravity() => MessageBox.Show(
@@ -535,22 +621,6 @@ public partial class FluentMainWindow : FluentWindow
         MessageBoxButton.YesNo,
         MessageBoxImage.Warning,
         MessageBoxResult.No) == MessageBoxResult.Yes;
-
-    private static double ParseFy(string item)
-    {
-        int open = item.IndexOf('(');
-        int close = item.IndexOf(')');
-        if (open >= 0 && close > open &&
-            double.TryParse(item.Substring(open + 1, close - open - 1), out double value))
-            return value;
-        return 500.0;
-    }
-
-    private static int ParseSelectedInt(ComboBox combo, int fallback)
-    {
-        string? text = (combo.SelectedItem as ComboBoxItem)?.Content?.ToString();
-        return int.TryParse(text, out int value) ? value : fallback;
-    }
 
     private void Log(string msg)
     {

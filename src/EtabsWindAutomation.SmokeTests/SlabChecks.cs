@@ -1,4 +1,4 @@
-using AdvatechEtabsPlugin;
+using OptiStruct.LoadsDesigner;
 
 // In-memory CSI surface for the linked production updater. Never loads COM.
 namespace ETABSv1;
@@ -28,6 +28,18 @@ public partial class cSapModel
     public readonly Dictionary<string, (string Material, double Thickness)> Sections = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, string> Panels = new();
     public int ListError, WriteError, Writes;
+    public bool ModifierReadError, IgnoreModifierWrite;
+    public readonly Dictionary<string, double[]> Modifiers = new(StringComparer.OrdinalIgnoreCase);
+    public int GetModifiers(string name, ref double[] values)
+    {
+        values = Modifiers.GetValueOrDefault(name, Enumerable.Repeat(1.0, 10).ToArray()).ToArray();
+        return ModifierReadError ? 1 : 0;
+    }
+    public int SetModifiers(string name, ref double[] values)
+    {
+        if (!IgnoreModifierWrite) Modifiers[name] = values.ToArray();
+        return 0;
+    }
     public int GetNameList(ref int count, ref string[] names)
     {
         names = Fixture ? ["Roof", "Wall", "Void"] : Sections.Keys.ToArray();
@@ -60,6 +72,7 @@ internal static class SlabChecks
         var model = new cSapModel();
         model.Sections["Source_M25"] = ("M25", 100);
         model.Sections["Source_M30"] = ("M30", 100);
+        model.Modifiers["Source_M25"] = [1, 1, 1, .25, .25, .25, 1, 1, 1, 1];
         model.Sections["slab_200mm"] = ("M40", 180);
         model.Sections["SLAB_200mm_1"] = ("M40", 190);
         var updater = new EtabsModelUpdater(model);
@@ -114,6 +127,15 @@ internal static class SlabChecks
             if (!push.ok || Math.Abs(test.Sections[test.Panels["U"]].Thickness - value) > 1e-10)
                 throw new Exception($"Wrong thickness for {unit}");
         }
-        Console.WriteLine("Slab identities, existing properties, error paths and units OK");
+        if (!model.Modifiers[model.Panels["Retry"]].SequenceEqual(model.Modifiers["Source_M25"]))
+            throw new Exception("Source section modifiers were not preserved");
+        model.ModifierReadError = true;
+        int before = model.Writes;
+        Push("UnknownModifiers", "M25", 225, false);
+        if (model.Writes != before) throw new Exception("Created section before confirming source modifiers");
+        model.ModifierReadError = false;
+        model.IgnoreModifierWrite = true;
+        Push("UnconfirmedModifiers", "M25", 230, false);
+        Console.WriteLine("Slab identity, units, modifier preservation and fail-closed readback OK");
     }
 }

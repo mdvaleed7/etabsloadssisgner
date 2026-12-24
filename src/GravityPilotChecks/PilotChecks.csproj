@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PlatformTarget>x64</PlatformTarget></PropertyGroup>
+<ItemGroup><Using Include="System.IO"/><Compile Include="..\..\UniformGravityPilot.cs" Link="UniformGravityPilot.cs"/><Compile Include="..\..\UniformGravityTransaction.cs" Link="UniformGravityTransaction.cs"/><Reference Include="ETABSv1"><HintPath>C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll</HintPath><Private>false</Private></Reference></ItemGroup>
+</Project>

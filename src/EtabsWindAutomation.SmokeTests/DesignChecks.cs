@@ -1,4 +1,4 @@
-using AdvatechEtabsPlugin;
+using OptiStruct.LoadsDesigner;
 
 internal static class DesignChecks
 {
@@ -59,6 +59,19 @@ internal static class DesignChecks
         // D = 150, d = 125, Leff = 2925, wu = 12.375. Mu = 13.234 kNm/m.
         Check(roof.DesignStatus == "CANDIDATE" && roof.Thickness == 150 && !roof.CanPush &&
             Math.Abs(roof.Ast_x_bot - 253.8226) < 0.01, $"Unexpected strip design: {roof.Notes}, {roof.Ast_x_bot}");
+        // Independent equilibrium fixture, identical across both plugins.
+        // 1 m wide simply-supported strip with kPa numerically equal to kN/m and N-mm solver.
+        double factoredLineLoad = 1.5 * (0.150 * 25 + 1.5 + 3);
+        double spanM = Math.Min(3.0, 3.0 - 0.20 + 0.125);
+        double momentNmm = factoredLineLoad * Math.Pow(spanM, 2) / 8 * 1e6;
+        double forcePerSteelArea = 0.87 * 500;
+        double a = 0.42 * Math.Pow(forcePerSteelArea, 2) / (0.36 * 25 * 1000);
+        double b = forcePerSteelArea * 125;
+        double referenceSteel = 2 * momentNmm / (b + Math.Sqrt(b * b - 4 * a * momentNmm));
+        // Full-precision stress-block equilibrium vs implementation's Annex G constants.
+        Check(Math.Abs(momentNmm / 1e6 - 13.234482421875) < 1e-9 &&
+            Math.Abs(roof.Ast_x_bot - referenceSteel) < 0.05,
+            $"Shared independent strip equilibrium mismatch: expected close to {referenceSteel:F6} mm²/m");
         reader.UserBarDiaMain = 20;
         var increase = reader.ExtractSlabs().Single();
         SlabDesignEngine.DesignSlab(increase);

@@ -1,8 +1,44 @@
 using EtabsWindAutomation;
+var completions = new List<int>();
+OptiStruct.LoadsDesigner.PluginCompletion? completion = null;
+completion = new(code => { completions.Add(code); completion!.Complete(0); });
+completion.Complete(1);
+completion.Complete(0);
+if (!completions.SequenceEqual(new[] { 1 }))
+    throw new InvalidOperationException("Host completion must be exactly once even across reentrant failure/close.");
+var throwing = new OptiStruct.LoadsDesigner.PluginCompletion(_ => throw new InvalidOperationException());
+throwing.Complete(1);
+throwing.Complete(0);
+if (!OptiStruct.LoadsDesigner.SlabScreeningInputs.TryParse("Fe415 (415)", "12", "8", 25, out double fy, out int main, out int dist) ||
+    fy != 415 || main != 12 || dist != 8 ||
+    OptiStruct.LoadsDesigner.SlabScreeningInputs.TryParse("Fe500 (500)", "12", "8", double.NaN, out _, out _, out _) ||
+    OptiStruct.LoadsDesigner.SlabScreeningInputs.TryParse(null, "12", "8", 25, out _, out _, out _) ||
+    OptiStruct.LoadsDesigner.SlabScreeningInputs.TryParse("Fe500 (500)", null, "8", 25, out _, out _, out _) ||
+    OptiStruct.LoadsDesigner.SlabScreeningInputs.TryParse("Fe500 (500)", "12", "unknown", 25, out _, out _, out _))
+    throw new InvalidOperationException("Slab input selection gate violated.");
+Console.WriteLine("Exactly-once callback and explicit slab screening inputs OK");
 
+
+var scaler = new OptiStruct.LoadsDesigner.ResponseSpectrumScaler(null!);
+if (scaler.ScaleViaCase("S", "RS", true).Success ||
+    scaler.ScaleViaCombination("S", "RS", true).Success ||
+    OptiStruct.LoadsDesigner.ResponseSpectrumScaler.PreviewFromVerifiedShears(100, 0).Success ||
+    OptiStruct.LoadsDesigner.ResponseSpectrumScaler.PreviewFromVerifiedShears(double.NaN, 10).Success ||
+    Math.Abs(OptiStruct.LoadsDesigner.ResponseSpectrumScaler.PreviewFromVerifiedShears(120, 100).FinalScaleFactor - 1.2) > 1e-9)
+    throw new Exception("Read-only spectrum preview safety checks failed.");
+if (!OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Lateral", 2, ["Dead","Lateral"], ["Single Value","Single Value"],
+        [0,0], [0,0], [0,-5], out double qaVx, out double qaVy) || qaVx != 0 || qaVy != -5 ||
+    OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Missing", 1, ["Dead"], [""], [0], [0], [0], out _, out _) ||
+    OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Dead", 2, ["Dead","Dead"], ["Max","Min"], [0,0], [4,1], [1,6], out _, out _) ||
+    OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Dead", 1, ["Dead"], ["Single Value"], [3], [4], [1], out _, out _) ||
+    OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Dead", 1, ["Dead"], [""], [0], [double.NaN], [1], out _, out _) ||
+    OptiStruct.LoadsDesigner.BaseShearRows.TryReadSingle("Dead", 1, ["Dead"], [""], [0], [1], [], out _, out _))
+    throw new InvalidOperationException("Typed BaseReact row validation failed.");
+Console.WriteLine("Concurrent BaseReact extraction: exact row, sign and fail-closed invalid cases OK");
 ETABSv1.SlabChecks.Run();
 DesignChecks.Run();
 LoadAssistChecks.Run();
+IssuedSeismicPlannerChecks.Run();
 
 var settings = new WindSettings
 {
@@ -21,6 +57,28 @@ var settings = new WindSettings
 
 var stories = WorkbookStories();
 var result = Is875WindCalculator.Calculate(settings, stories);
+// Golden fixture pressure/area invariants; output gust and wind speeds are
+// deliberately reused, so this does not independently verify dynamic wind.
+foreach (var (directionResult, cf, width) in new[] { (result.X, 1.2, 120.0), (result.Y, 1.4, 19.0) })
+{
+    for (int i = 0; i < directionResult.Stories.Count; i++)
+    {
+        var row = directionResult.Stories[i];
+        double areaHeight = i == 0 ? stories[i].StoryHeightM / 2 :
+            (stories[i].StoryHeightM + stories[i - 1].StoryHeightM) / 2;
+        double pressureKpa = 0.0006 * Math.Pow(row.DesignWindSpeedMps, 2);
+        double forceKn = cf * areaHeight * width * pressureKpa * row.GustFactor;
+        if (!double.IsFinite(pressureKpa) || !double.IsFinite(forceKn) ||
+            !double.IsFinite(row.DesignWindPressureKnPerM2) || !double.IsFinite(row.AlongStoryForceKn) ||
+            Math.Abs(row.EffectiveAreaHeightM - areaHeight) > 1e-10 ||
+            Math.Abs(row.NormalWidthM - width) > 1e-10 ||
+            Math.Abs(row.DesignWindPressureKnPerM2 - pressureKpa) > 1e-10 ||
+            Math.Abs(row.AlongStoryForceKn - forceKn) > 1e-8)
+            throw new InvalidOperationException("Golden wind pressure, width, tributary height or story-force identity mismatch.");
+    }
+}
+Console.WriteLine("Golden wind pressure / tributary area / direction force identities OK");
+
 
 AssertClose("X terrace along force", 1098.884, result.X.Stories[0].AlongStoryForceKn, 0.75);
 AssertClose("X Story 4 along force", 779.119, result.X.Stories.Single(s => s.StoryName == "STORY  4").AlongStoryForceKn, 0.75);
@@ -97,4 +155,3 @@ static IReadOnlyList<StoryGeometry> WorkbookStories()
         })
         .ToArray();
 }
-

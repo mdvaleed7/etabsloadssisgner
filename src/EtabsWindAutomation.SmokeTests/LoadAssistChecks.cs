@@ -1,5 +1,5 @@
 using System;
-using AdvatechEtabsPlugin;
+using OptiStruct.LoadsDesigner;
 
 internal static class LoadAssistChecks
 {

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// Creates IS 456:2000 + IS 875 Part 5 Ultimate Limit State (ULS)
@@ -66,6 +66,7 @@ namespace AdvatechEtabsPlugin
 
         public string CreateAllCombinations(BuildingConfig cfg)
         {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("CreateAllCombinations");
             var log = new System.Text.StringBuilder();
             log.AppendLine("=== Creating Load Combinations ===");
 

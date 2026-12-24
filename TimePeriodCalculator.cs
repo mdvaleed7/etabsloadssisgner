@@ -1,7 +1,7 @@
 using System;
 using System.Text;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// FEATURE 2 — Approximate fundamental natural period Ta per

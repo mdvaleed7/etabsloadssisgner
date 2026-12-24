@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// IS 456:2000 Annex C deflection engine.

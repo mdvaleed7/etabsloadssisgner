@@ -85,7 +85,7 @@ public class SpectrumCases
     public int GetTypeOAPI(string name, ref int type, ref int subtype) { type = 1; return 0; }
     public int GetValues(string name, ref int count, ref double[] periods, ref double[] values)
     {
-        (periods, values) = AdvatechEtabsPlugin.SeismicHelper.GetIS1893_2016_Spectrum(AdvatechEtabsPlugin.SiteClass.Type_II_Medium);
+        (periods, values) = OptiStruct.LoadsDesigner.SeismicHelper.GetIS1893_2016_Spectrum(OptiStruct.LoadsDesigner.SiteClass.Type_II_Medium);
         count = periods.Length;
         return 0;
     }

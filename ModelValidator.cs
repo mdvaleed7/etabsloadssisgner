@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     public enum ValidationSeverity { Info, Warning, Error }
 

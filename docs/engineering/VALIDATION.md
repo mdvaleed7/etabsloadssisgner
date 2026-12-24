@@ -37,3 +37,9 @@ Interface invariant only; no load case, code edition or amendment involved. No l
 - Added `.github/workflows/ci.yml` running the COM-independent `EtabsWindAutomation.SmokeTests` suite on `windows-latest` (.NET 8) on every push and pull request.
 - Linked previously untested unique engineering helpers (`WallLoadGenerator`, `DeadLoadAssistant`, `Is875LiveLoad`, `TimePeriodCalculator`) into `EtabsWindAutomation.SmokeTests` via `LoadAssistChecks.cs` and resolved CS8603 nullable warning in `Is875LiveLoad.Find`.
 - Re-verified `dotnet build csietabsplugin.csproj -c Release` (`0 warnings, 0 errors`) and `dotnet run --project src/EtabsWindAutomation.SmokeTests/EtabsWindAutomation.SmokeTests.csproj -c Release` (`0 warnings, ExitCode = 0`).
+
+## 2026-12-23 private issued seismic review
+See [private review evidence](ISSUED_2025_SEISMIC_REVIEW_PRIVATE_HOLD.md): 17 offline grouped tests, exact ETABS24 API build, 15 held write routes plus both spectrum methods with zero simulated CSI accesses. No native write or release qualified.
+
+## 2026-12-24 explicit reviewed evidence boundary
+See [private evidence](ISSUED_2025_EXPLICIT_EVIDENCE_PRIVATE_HOLD.md): 30 grouped issued-seismic offline tests and clean ETABS24 WPF build. Unreviewed flags and missing/unknown JSON fields held; no native qualification.

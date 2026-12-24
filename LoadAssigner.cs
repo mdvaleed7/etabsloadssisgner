@@ -1,11 +1,12 @@
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin;
+namespace OptiStruct.LoadsDesigner;
 
 public class LoadAssigner(cSapModel model)
 {
     public string AssignAllLoads(BuildingConfig cfg)
     {
+        OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("Assign gravity loads");
         if (model.GetModelIsLocked())
             throw new InvalidOperationException("Review results and unlock the model manually.");
         var units = GravityUnits.From(model.GetPresentUnits());

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// FEATURE 1 — Equivalent Static Earthquake Load Pattern (IS 1893:2016 Cl. 7.6).
@@ -57,6 +57,7 @@ namespace AdvatechEtabsPlugin
         /// </summary>
         public string Build(SeismicData s)
         {
+            ModelWriteQualification.Deny("Equivalent static seismic pattern and case setup");
             var log = new StringBuilder();
             log.AppendLine("=== Equivalent Static Earthquake (IS 1893:2016 Cl. 7.6) ===");
 

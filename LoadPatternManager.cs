@@ -4,13 +4,13 @@ using System.Linq;
 using System.Text;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     public class PatternReport
     {
         public string Name = "";
         public eLoadPatternType Type;
-        public double SelfWtMultiplier;
+        public double SelfWtMultiplier = double.NaN;
         public bool UsedInCombo;
         public bool UsedInLoad;       // referenced by an area/frame load (not probed exhaustively)
         public List<string> Notes = new();
@@ -45,7 +45,7 @@ namespace AdvatechEtabsPlugin
             int n = 0; string[] names = null;
             if (_sapModel.LoadPatterns.GetNameList(ref n, ref names) != 0 || names == null || n == 0)
             {
-                sb.AppendLine("  No load patterns defined.");
+                sb.AppendLine("  NOT CHECKED: load-pattern inventory unavailable or empty.");
                 log = sb.ToString();
                 return reports;
             }
@@ -65,10 +65,10 @@ namespace AdvatechEtabsPlugin
                 var r = new PatternReport { Name = name };
 
                 eLoadPatternType t = eLoadPatternType.Other;
-                if (_sapModel.LoadPatterns.GetLoadType(name, ref t) == 0) r.Type = t;
+                if (_sapModel.LoadPatterns.GetLoadType(name, ref t) == 0) r.Type = t; else r.Notes.Add("NOT CHECKED: pattern type unavailable.");
 
-                double sw = 0;
-                if (_sapModel.LoadPatterns.GetSelfWTMultiplier(name, ref sw) == 0) r.SelfWtMultiplier = sw;
+                double sw = double.NaN;
+                if (_sapModel.LoadPatterns.GetSelfWTMultiplier(name, ref sw) == 0 && double.IsFinite(sw)) r.SelfWtMultiplier = sw; else r.Notes.Add("NOT CHECKED: self-weight multiplier unavailable.");
 
                 r.UsedInCombo = usedInCombos.Contains(name);
 
@@ -112,6 +112,7 @@ namespace AdvatechEtabsPlugin
         /// <summary>Mutating fix: set a pattern's self-weight multiplier (warns the caller).</summary>
         public string FixSelfWeightMultiplier(string name, double multiplier)
         {
+            ModelWriteQualification.Deny("Set self-weight multiplier");
             EtabsModelGuard.EnsureUnlocked(_sapModel, null);
             int ret = _sapModel.LoadPatterns.SetSelfWTMultiplier(name, multiplier);
             return ret == 0

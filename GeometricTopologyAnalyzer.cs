@@ -1,6 +1,6 @@
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin;
+namespace OptiStruct.LoadsDesigner;
 
 // Use actual ETABS joint identities: coincident disconnected joints are not supports.
 internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits units)

@@ -37,5 +37,12 @@
     <Compile Include="..\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
     <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\ResponseSpectrumScaler.cs" Link="ResponseSpectrumScaler.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\BaseShearRows.cs" Link="BaseShearRows.cs" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="..\..\PluginInputGuards.cs" Link="PluginInputGuards.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\IssuedSeismicPlanner.cs" Link="IssuedSeismicPlanner.cs" /></ItemGroup>
 </Project>
-

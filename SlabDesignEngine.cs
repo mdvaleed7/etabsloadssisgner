@@ -1,6 +1,6 @@
 using System;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     // Preliminary uniform-gravity strip sizing only, not an ETABS force design.
     public class SlabDesignEngine

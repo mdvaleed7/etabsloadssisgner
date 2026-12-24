@@ -1,6 +1,6 @@
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin;
+namespace OptiStruct.LoadsDesigner;
 
 internal static class EtabsModelGuard
 {

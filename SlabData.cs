@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     public enum SlabType
     {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// Assigns loads to the OBJECTS THE USER HAS SELECTED in ETABS, backing
@@ -75,6 +75,7 @@ namespace AdvatechEtabsPlugin
         /// </summary>
         public string AssignAreaPressure(string loadPattern, double pressure_kNm2, string description)
         {
+            OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("AssignAreaPressure");
             var sb = new StringBuilder();
             EtabsModelGuard.EnsureUnlocked(_sapModel, sb);
 
@@ -118,6 +119,7 @@ namespace AdvatechEtabsPlugin
         /// </summary>
         public string AssignWallLineLoad(string loadPattern, WallLoadResult wall, string description)
         {
+            OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("AssignWallLineLoad");
             var sb = new StringBuilder();
             EtabsModelGuard.EnsureUnlocked(_sapModel, sb);
 
@@ -165,6 +167,7 @@ namespace AdvatechEtabsPlugin
                                                 double storeyElevation, double tolerance_m,
                                                 string description)
         {
+            OptiStruct.LoadsDesigner.ModelWriteQualification.Deny("AssignWallToDetectedBeams");
             var sb = new StringBuilder();
             EtabsModelGuard.EnsureUnlocked(_sapModel, sb);
 

@@ -2,18 +2,16 @@ using ETABSv1;
 using System;
 using System.Windows;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     public class cPlugin : cPluginContract
     {
         private static string _version = "2.1";
-        private int errorCode = 0;
 
         public int Info(ref string Text)
         {
             Text =
-                "Advatech ETABS Automation Plugin  v" + _version + " (WPF-UI 4.3.0 Fluent Design)" + Environment.NewLine +
-                "Developed by: Advatech Structural Engineers" + Environment.NewLine +
+                "OptiStruct Loads Designer  v" + _version + " (Windows WPF)" + Environment.NewLine +
                 Environment.NewLine +
                 "Building Configuration" + Environment.NewLine +
                 "  - Seismic zone, soil type, importance factor I, R factor" + Environment.NewLine +
@@ -28,23 +26,29 @@ namespace AdvatechEtabsPlugin
                 "  - Load patterns, cases, point loads, optional rules, and combinations" + Environment.NewLine +
                 Environment.NewLine +
                 "Slab Designer" + Environment.NewLine +
-                "  - Extracts ETABS slab panels, designs per IS 456:2000, and can push optimized thicknesses.";
+                "  - Extracts ETABS slab panels, screens trial panels under limited IS 456:2000 assumptions; independent verification is required.";
             return 0;
         }
 
         public void Main(ref cSapModel sapModel, ref cPluginCallback pluginCallback)
         {
+            var hostCallback = pluginCallback;
+            var completion = new PluginCompletion(hostCallback is null ? null : code => hostCallback.Finish(code));
             try
             {
+                if (System.Threading.Thread.CurrentThread.GetApartmentState() != System.Threading.ApartmentState.STA)
+                    throw new InvalidOperationException("ETABS must open this WPF plugin on its STA UI thread.");
                 var window = new FluentMainWindow();
-                window.SetSapModel(ref sapModel, ref pluginCallback);
+                window.SetHostCompletion(completion);
+                cPluginCallback noAdditionalCallback = null!;
+                window.SetSapModel(ref sapModel, ref noAdditionalCallback);
                 window.Show();
             }
             catch (Exception ex)
             {
-                errorCode = 1;
-                MessageBox.Show("Plugin startup error:\n" + ex.Message, "Advatech ETABS Plugin", MessageBoxButton.OK, MessageBoxImage.Error);
-                try { pluginCallback.Finish(errorCode); } catch { }
+                completion.Complete(1);
+                try { System.Windows.MessageBox.Show("Plugin startup error:\n" + ex.Message, "OptiStruct Loads Designer", MessageBoxButton.OK, MessageBoxImage.Error); }
+                catch { }
             }
         }
     }

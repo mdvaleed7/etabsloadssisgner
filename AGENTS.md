@@ -29,7 +29,7 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
 ## 4. Safety & Model Protection
 - Preserve `EtabsModelGuard.EnsureUnlocked` (throws rather than silently unlocking locked models).
 - Any operation that unlocks a model (`ResponseSpectrumScaler.ScaleViaCase`) MUST be explicitly initiated by the user on a reviewed model copy.
-- Never auto-deploy `AdvatechEtabsPlugin.dll` and never commit CSI DLLs or `.edb` models.
+- Never auto-deploy `OptiStruct.LoadsDesigner.dll` and never commit CSI DLLs or `.edb` models.
 
 ## 5. Git & Change Management
 - Default branch: `main`. Work on dedicated feature branches, maintain 0 compiler warnings, and update `docs/engineering/VALIDATION.md` & `VERIFICATION_MATRIX.md` with actual executed evidence.

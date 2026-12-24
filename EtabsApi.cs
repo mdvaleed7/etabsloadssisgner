@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Text;
 using ETABSv1;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>
     /// Version-tolerant access layer for the parts of the ETABS OAPI whose
@@ -339,73 +339,47 @@ namespace AdvatechEtabsPlugin
         }
 
         /// <summary>
-        /// Extracts the resultant base shear magnitude (sqrt(Fx²+Fy²)) for a single
-        /// analysed case / combination via Results.BaseReact.  Returns 0 on success.
+        /// Read an already selected, single concurrent result from a locked model in kN-m-C.
+        /// Never changes result selection or model state. Envelope and step peaks are not combined.
         /// </summary>
         public static int GetBaseShear(cSapModel sap, string caseName,
                                        out double vx, out double vy, out string detail)
         {
-            vx = vy = double.NaN; detail = "";
-            object results = GetMember(sap, "Results");
-            if (results == null) { detail = "Results not available"; return -10; }
-
-            // BaseReact(ref n, ref LoadCase[], ref StepType[], ref StepNum[],
-            //           ref Fx[], ref Fy[], ref Fz[], ref Mx[], ref My[], ref Mz[],
-            //           ref gx, ref gy, ref gz)   — 13 args (common)
-            var mi = results.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                            .FirstOrDefault(m => m.Name == "BaseReact" &&
-                                                 (m.GetParameters().Length == 13 ||
-                                                  m.GetParameters().Length == 14));
-            if (mi == null) { detail = "BaseReact not available"; return -11; }
-
-            int n = mi.GetParameters().Length;
-            object[] a = new object[n];
-            a[0] = 0;                       // NumberResults
-            a[1] = (string[])null;          // LoadCase
-            a[2] = (string[])null;          // StepType
-            a[3] = (double[])null;          // StepNum
-            a[4] = (double[])null;          // Fx
-            a[5] = (double[])null;          // Fy
-            a[6] = (double[])null;          // Fz
-            a[7] = (double[])null;          // Mx
-            a[8] = (double[])null;          // My
-            a[9] = (double[])null;          // Mz
-            a[10] = 0.0;                    // gx
-            a[11] = 0.0;                    // gy
-            a[12] = 0.0;                    // gz
-            if (n == 14) a[13] = 0.0;
-
+            vx = vy = double.NaN;
+            detail = "A locked model, kN_m_C units, and an exact case name are required.";
             try
             {
-                object r = mi.Invoke(results, a);
-                int ret = r is int i ? i : 0;
-                var cases = a[1] as string[];
-                var fx = a[4] as double[];
-                var fy = a[5] as double[];
-                if (ret == 0 && fx != null && fx.Length > 0)
+                if (sap is null || string.IsNullOrWhiteSpace(caseName) || !sap.GetModelIsLocked() ||
+                    sap.GetPresentUnits() != eUnits.kN_m_C)
+                    return -10;
+
+                int n = 0;
+                string[] cases = [], stepTypes = [];
+                double[] stepNumbers = [], fx = [], fy = [], fz = [], mx = [], my = [], mz = [];
+                double gx = 0, gy = 0, gz = 0;
+                int rc = sap.Results.BaseReact(ref n, ref cases, ref stepTypes, ref stepNumbers,
+                    ref fx, ref fy, ref fz, ref mx, ref my, ref mz, ref gx, ref gy, ref gz);
+                if (rc != 0)
                 {
-                    // Filter rows matching caseName when LoadCase array is populated.
-                    vx = 0; vy = 0;
-                    bool matchedAny = false;
-                    for (int k = 0; k < fx.Length; k++)
-                    {
-                        if (!string.IsNullOrWhiteSpace(caseName) && cases != null && k < cases.Length &&
-                            !string.Equals(cases[k], caseName, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        matchedAny = true;
-                        if (Math.Abs(fx[k]) > Math.Abs(vx)) vx = fx[k];
-                        if (fy != null && k < fy.Length && Math.Abs(fy[k]) > Math.Abs(vy)) vy = fy[k];
-                    }
-                    if (!matchedAny)
-                    {
-                        detail = $"BaseReact returned no rows for case '{caseName}'";
-                        return -13;
-                    }
+                    detail = $"BaseReact returned status {rc}.";
+                    return rc;
                 }
-                detail = "BaseReact";
-                return ret;
+
+                if (!BaseShearRows.TryReadSingle(caseName, n, cases, stepTypes, stepNumbers, fx, fy, out vx, out vy))
+                {
+                    detail = $"No single finite step-zero concurrent BaseReact row for '{caseName}'. Select the intended analysed output case.";
+                    return -13;
+                }
+
+                detail = "CSI typed BaseReact, concurrent horizontal components in kN.";
+                return 0;
             }
-            catch (Exception ex) { detail = "BaseReact error: " + ex.Message; return -12; }
+            catch (Exception ex)
+            {
+                vx = vy = double.NaN;
+                detail = "BaseReact error: " + ex.Message;
+                return -12;
+            }
         }
     }
 }

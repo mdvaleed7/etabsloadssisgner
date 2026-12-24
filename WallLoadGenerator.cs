@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace AdvatechEtabsPlugin
+namespace OptiStruct.LoadsDesigner
 {
     /// <summary>Masonry / partition wall material with its IS 875 Part 1 unit weight.</summary>
     public enum WallMaterial
